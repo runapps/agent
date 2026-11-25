@@ -6,7 +6,7 @@
 
 import type { ChatCompletion, ChatCompletionParams, ChatMessage, ChatToolCall, ContentPart, Usage, Unsubscribe } from "./llm.js";
 import { ContextOverflowError, errorStatus, isContextOverflow, modelAccepts, overflowLimit, ProviderError, toProvider, type OverflowCause, type InputKind, type ModelInfo, type ModelProvider, type RunAppsClientLike } from "./provider.js";
-import { planCut, resolveSettings, serializeConversation, shouldCompact, splitForSummary, summaryMessage, summaryOf, summarizationMessages, type CompactionSettings, type CutPlan } from "./compaction.js";
+import { planCut, resolveSettings, serializeConversation, shouldCompact, splitForSummary, summaryMessage, summaryOf, summarizationMessages, type CompactionChoice, type CompactionSettings, type CutPlan } from "./compaction.js";
 import { collectCompletion } from "./completion.js";
 import { buildSystemPrompt, estimateTokens, fitBudget } from "./context.js";
 import { expandSlash } from "./templates.js";
@@ -182,6 +182,10 @@ export class Agent {
   private readonly opts: AgentOptions;
   /** `webTools` as configured (a function is read every turn). */
   private web: boolean | (() => boolean);
+  /** Whether the loop summarises older turns (else it only trims them): `compaction !== false`, or `configure({ compaction })`. */
+  private compactSummaries: boolean;
+  /** The compaction thresholds set (an unset one is the default): the `compaction` object, or `configure({ compaction })`. */
+  private compactThresholds: Partial<CompactionSettings>;
   /** The platform's web tools, loaded the first time they are offered. */
   private webCache: Promise<Tool[]> | null = null;
   private history: ChatMessage[] = [];
@@ -211,6 +215,8 @@ export class Agent {
   constructor(provider: ModelProvider | RunAppsClientLike, opts: AgentOptions = {}) {
     this.provider = toProvider(provider);
     this.opts = opts;
+    this.compactSummaries = opts.compaction !== false;
+    this.compactThresholds = typeof opts.compaction === "object" ? { ...opts.compaction } : {};
     this.id = opts.id || `agent_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     this.ui = opts.ui ?? domUI();
     this.workspace = opts.workspace ?? null;
@@ -341,13 +347,24 @@ export class Agent {
   }
 
   /** The settings a user may change mid-conversation. */
-  get settings(): { model?: string; maxTurns: number; maxTokens: number | "auto"; permissions: "ask" | "auto" | "custom"; reasoningEffort?: string } {
+  get settings(): { model?: string; maxTurns: number; maxTokens: number | "auto"; permissions: "ask" | "auto" | "custom"; reasoningEffort?: string; compaction: CompactionChoice } {
     const p = this.opts.permissions ?? "ask";
     const re = (this.opts.extra as { reasoning_effort?: unknown } | undefined)?.reasoning_effort;
-    return { model: this.opts.model, maxTurns: this.opts.maxTurns ?? DEFAULT_MAX_TURNS, maxTokens: typeof this.opts.maxTokens === "number" ? this.opts.maxTokens : "auto", permissions: typeof p === "function" ? "custom" : p, reasoningEffort: typeof re === "string" ? re : undefined };
+    return { model: this.opts.model, maxTurns: this.opts.maxTurns ?? DEFAULT_MAX_TURNS, maxTokens: typeof this.opts.maxTokens === "number" ? this.opts.maxTokens : "auto", permissions: typeof p === "function" ? "custom" : p, reasoningEffort: typeof re === "string" ? re : undefined, compaction: { summarize: this.compactSummaries, ...this.compactThresholds } };
   }
   /** Changes settings for the runs that follow (a run in progress keeps its own). `undefined` leaves a field alone; `reasoningEffort: null` takes the model's default. */
-  configure(patch: { model?: string; maxTurns?: number; maxTokens?: number | "auto"; permissions?: Permissions; reasoningEffort?: string | null; webTools?: boolean }): void {
+  configure(patch: { model?: string; maxTurns?: number; maxTokens?: number | "auto"; permissions?: Permissions; reasoningEffort?: string | null; webTools?: boolean; compaction?: CompactionChoice }): void {
+    if (patch.compaction) {
+      const c = patch.compaction;
+      if (typeof c.summarize === "boolean") this.compactSummaries = c.summarize;
+      // A threshold named with no number goes back to its default.
+      for (const k of ["reserveTokens", "keepRecentTokens"] as const) {
+        if (!(k in c)) continue;
+        const v = c[k];
+        if (typeof v === "number" && Number.isFinite(v) && v > 0) this.compactThresholds[k] = Math.floor(v);
+        else delete this.compactThresholds[k];
+      }
+    }
     if ("model" in patch) this.model = patch.model || undefined;
     if (typeof patch.webTools === "boolean") this.web = patch.webTools;
     if ("reasoningEffort" in patch) {
@@ -358,6 +375,16 @@ export class Agent {
     if (typeof patch.maxTurns === "number" && patch.maxTurns > 0) this.opts.maxTurns = Math.floor(patch.maxTurns);
     if (patch.maxTokens !== undefined) this.opts.maxTokens = patch.maxTokens;
     if (patch.permissions !== undefined) this.opts.permissions = patch.permissions;
+  }
+
+  /**
+   * Compaction as it applies to a window of `window` tokens: whether older
+   * turns are summarised (else only trimmed), at how many tokens left it
+   * starts (`reserveTokens`) and how much of the newest it keeps verbatim
+   * (`keepRecentTokens`), each capped by the window (20 % / 40 %).
+   */
+  compactionFor(window: number): CompactionSettings & { summarize: boolean } {
+    return { summarize: this.compactSummaries, ...resolveSettings(window, this.compactThresholds) };
   }
 
   /** A snapshot to save (`restore` continues it). Taken at the last complete turn. */
@@ -588,7 +615,7 @@ export class Agent {
     const { output: maxTokens, input: catalogueWindow } = await this.limits();
     // A refusal that states the model's real limit corrects the window for the rest of the run.
     let window = catalogueWindow;
-    let compaction = resolveSettings(window, typeof this.opts.compaction === "object" ? this.opts.compaction : {});
+    let compaction = resolveSettings(window, this.compactThresholds);
     let overflowRetries = 0;
 
     try {
@@ -609,7 +636,7 @@ export class Agent {
         // window is nearly full; elide/drop as the fallback.
         const tokensBefore = estimateTokens(this.history, fixed);
         if (shouldCompact(tokensBefore, window, compaction)) {
-          const summarized = this.opts.compaction === false ? false : await this.compactWith(compaction, runId, signal);
+          const summarized = !this.compactSummaries ? false : await this.compactWith(compaction, runId, signal);
           const after = estimateTokens(this.history, fixed);
           if (!summarized || shouldCompact(after, window, compaction)) {
             // Trim, keeping a compaction summary at the front pinned: it
@@ -656,7 +683,7 @@ export class Agent {
           const limit = overflowLimit(err);
           if (limit !== undefined && limit < window) {
             window = limit;
-            compaction = resolveSettings(window, typeof this.opts.compaction === "object" ? this.opts.compaction : {});
+            compaction = resolveSettings(window, this.compactThresholds);
           }
           // Asked twice at most: first with the older turns summarised, then with nothing left but what the latest needs.
           let smaller = false;
@@ -858,7 +885,7 @@ export class Agent {
   compact(focus?: string): Promise<boolean> {
     return this.exclusive("compact", async (signal) => {
       const window = await this.contextTokens();
-      const settings = this.squeezed(resolveSettings(window, typeof this.opts.compaction === "object" ? this.opts.compaction : {}));
+      const settings = this.squeezed(resolveSettings(window, this.compactThresholds));
       const done = await this.compactWith(settings, undefined, signal, focus);
       if (done) await this.saveSession();
       return done;
@@ -877,7 +904,7 @@ export class Agent {
       const toSummarize = first === null ? rest : rest.slice(1);
       if (!toSummarize.length) return first;
       const window = await this.contextTokens();
-      const settings = resolveSettings(window, typeof this.opts.compaction === "object" ? this.opts.compaction : {});
+      const settings = resolveSettings(window, this.compactThresholds);
       this.emit("compaction_start", {});
       try {
         return await this.writeSummary({ toSummarize, previousSummary: first ?? undefined, kept: [] }, settings, undefined, signal);
@@ -935,7 +962,7 @@ export class Agent {
    */
   private async squeeze(window: number, round: number, settings: CompactionSettings, fixed: string, runId: string, signal: AbortSignal): Promise<boolean> {
     const before = estimateTokens(this.history, fixed);
-    if (round === 0 && this.opts.compaction !== false) await this.compactWith(this.squeezed(settings), runId, signal);
+    if (round === 0 && this.compactSummaries) await this.compactWith(this.squeezed(settings), runId, signal);
     const pinned = this.history.length && summaryOf(this.history[0]!) !== null ? [this.history[0]!] : [];
     const rest = this.history.slice(pinned.length);
     const budget = Math.floor(window * (round === 0 ? 0.7 : 0.4)) - estimateTokens(pinned);

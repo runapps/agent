@@ -15,6 +15,17 @@ export interface CompactionSettings {
   keepRecentTokens: number;
 }
 
+/**
+ * Compaction as a user may change it mid-conversation
+ * (`agent.configure({ compaction })`, `agent.settings.compaction`):
+ * `summarize: false` only trims (old tool results elided, oldest turns
+ * dropped), never asking the model for a summary; a threshold left out
+ * (or set to undefined in `configure`) is the default.
+ */
+export interface CompactionChoice extends Partial<CompactionSettings> {
+  summarize?: boolean;
+}
+
 export const DEFAULT_COMPACTION: CompactionSettings = { reserveTokens: 16_384, keepRecentTokens: 20_000 };
 
 export const COMPACTION_SUMMARY_PREFIX = "The conversation history before this point was compacted into the following summary:\n\n<summary>\n";

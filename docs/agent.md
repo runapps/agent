@@ -164,6 +164,8 @@ createAgent(provider, {
 await agent.compact("keep every API name we discussed");   // now, with a focus
 ```
 
+A user can change compaction mid-conversation, from the next turn on: `agent.configure({ compaction: { summarize, reserveTokens, keepRecentTokens } })`. `summarize: false` only shortens and drops (as `compaction: false`), `true` summarises again (with your function, if you gave one); a threshold named without a number (`reserveTokens: undefined`) goes back to the default. `agent.settings.compaction` reads the choice back, and `agent.compactionFor(window)` says what it comes to for a window: the thresholds are capped at 20 % / 40 % of it. The chat UI's settings have a *Context* tab for this.
+
 ### When a request does not fit
 
 A provider may refuse a request as larger than the model takes, in its own words (`isContextOverflow(err)` recognises them; a status of 413 counts too). The agent then makes it smaller by itself and sends it again: it summarises what is older than the latest turn and trims to 70% of the window, then, if refused again, to 40%, the big results of the latest turn included. A refusal that states the real limit corrects the window for the rest of the run. A request more than twice a window the catalogue vouches for is treated as refused without being sent.
@@ -247,4 +249,4 @@ Both live in the workspace's directory: shared by every conversation that uses t
 | `webTools` | `false` | RunApps (SDK 0.19+): the platform's `web_search` and `web_fetch` beside your tools, billed per call (see [Tools](tools.md#web-search-and-reading-pages)). A function is read every turn. |
 | `serverTools` | | Deprecated, use `webTools`: the gateway runs the tools inside the chat call, for an agent with no tools of its own. |
 
-Change settings on a live agent with `agent.configure({ model, maxTurns, maxTokens, permissions, reasoningEffort, webTools })`; `agent.settings` reads them back, `agent.webTools` says whether the web tools are on and `agent.webToolsAvailable` whether the provider has them.
+Change settings on a live agent with `agent.configure({ model, maxTurns, maxTokens, permissions, reasoningEffort, webTools, compaction })`; `agent.settings` reads them back, `agent.webTools` says whether the web tools are on and `agent.webToolsAvailable` whether the provider has them.

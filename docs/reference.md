@@ -44,7 +44,8 @@ Three entry points:
 | `queued`, `dequeue(message)`, `clearQueue()` | What waits. |
 | `on(event, handler)` / `on("*", (name, event) => …)` | Subscribe; returns an unsubscribe function. |
 | `ready()` | Resolves once a saved session is loaded. |
-| `configure(patch)`, `settings` | `model`, `maxTurns`, `maxTokens`, `permissions`, `reasoningEffort`. |
+| `configure(patch)`, `settings` | `model`, `maxTurns`, `maxTokens`, `permissions`, `reasoningEffort`, `webTools`, `compaction` (`{ summarize, reserveTokens, keepRecentTokens }`). |
+| `compactionFor(window)` | Compaction as it applies to a window of that many tokens: `{ summarize, reserveTokens, keepRecentTokens }`, thresholds capped. |
 | `limits()` → `{ input, output }`, `context()` → `{ used, window }` | Model limits, context use. |
 | `useSkill(name)` | Load a skill for the next prompt. |
 | `systemPrompt()` | The system prompt as it would be sent. |

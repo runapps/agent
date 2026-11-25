@@ -17,6 +17,7 @@ import { escapeHTML } from "./markdown.js";
 import { VirtualList, type VRow } from "./vlist.js";
 import { downloadBlob, h, I, modal, modalConfirm, renderMD } from "./dom.js";
 import { selectBox, SELECT_CSS, type SelectBox } from "./select.js";
+import { DEFAULT_COMPACTION, resolveSettings } from "./compaction.js";
 import { filesPanel, freePath } from "./files-panel.js";
 import { debugPanel } from "./debug-panel.js";
 import { CHAT_PALETTES, tokenCSS, tokenProp, type ChatPalette, type ChatVars } from "./chat-theme.js";
@@ -276,7 +277,7 @@ const STRINGS = {
     actRead: "read {n} file(s)", actList: "listed {n} folder(s)", actSearch: "searched {n} time(s)", actWrite: "wrote {n} file(s)", actEdit: "edited {n} file(s)", actDelete: "deleted {n} file(s)", actRun: "ran {n} snippet(s)", actAsk: "asked you {n} time(s)", actOther: "used {name}", actWeb: "searched the web {n} time(s)", actBrowse: "read {n} web page(s)", ingWeb: "Searching the web", ingBrowse: "Reading",
     web: "Web", webOn: "Web search: on", webOff: "Web search: off", webHint: "When on, the AI can search the web and read pages for facts and recent news; each search and each page read is billed",
     runCode: "Run code", ingRead: "Reading", ingList: "Listing", ingSearch: "Searching", ingWrite: "Writing", ingEdit: "Editing", ingDelete: "Deleting", ingRun: "Running code", ingAsk: "Asking you", ingOther: "Running", current: "Current", jumpEnd: "Jump to the latest",
-    sTabModel: "Model", debug: "Debug", dCalls: "Calls", dRequests: "Requests", dEvents: "Events", dContext: "Context", dTools: "Tools", dClear: "Clear the record", dFilter: "Filter by type",
+    sTabModel: "Model", sTabContext: "Context", sCompact: "When the context is nearly full", sCompactSummary: "Summarise older turns (one extra model call)", sCompactTrim: "Only trim: drop old tool results, then the oldest turns", sCompactAt: "Start when fewer tokens than this are left", sKeepRecent: "Keep this many of the newest tokens word for word", sDefaultN: "Default ({n})", sCompactNote: "{model}: starts with {at} tokens left and keeps about {keep} word for word (capped at 20% / 40% of its {window} window)", sCompactNoteTrim: "{model}: trims with fewer than {at} tokens left (capped at 20% of its {window} window)", autoTrim: "Auto-trim", debug: "Debug", dCalls: "Calls", dRequests: "Requests", dEvents: "Events", dContext: "Context", dTools: "Tools", dClear: "Clear the record", dFilter: "Filter by type",
     dNoCalls: "No tool calls yet.", dNoRequests: "No model requests yet. Each call to the model is listed here with what was sent and what came back.", dNoEvents: "No events yet.",
     dSystem: "System prompt", dMessages: "Messages sent to the model", dPayload: "Request", dResponse: "Response", dRun: "Run", dTurn: "Turn {n}", sent: "sent", justNow: "Just now", minutesAgo: "{n} min ago", hoursAgo: "{n} h ago", context: "context", copy: "Copy", copied: "Copied", rewind: "Rewind to here", rewindTitle: "Rewind to this message", regen: "Answer again", regenTitle: "Answer this question again", regenMsg: "This answer and what follows are dropped and the question is sent again.", delTurn: "Delete", delTurnTitle: "Delete this question and its answer?", delTurnMsg: "They are removed from the conversation; files stay as they are.", replyCost: "Cost: {cost}", replyUsage: "{in} in · {out} out · {calls} calls",
     rewindMsg: "The conversation after it is dropped and the message goes back into the composer.", rewindFiles: "Also restore the directory's files to that moment", rewindGone: "This message is no longer in the conversation.", rewindSnapshot: "{n} files ({size}) as they were at {time}", rewindPartial: "Files over 2 MB were not in the snapshot and stay as they are.", rewindGoneFile: "{path} is no longer in the directory.",
@@ -316,7 +317,7 @@ const STRINGS = {
     actRead: "读取了 {n} 个文件", actList: "查看了 {n} 个目录", actSearch: "搜索了 {n} 次", actWrite: "写入了 {n} 个文件", actEdit: "修改了 {n} 个文件", actDelete: "删除了 {n} 个文件", actRun: "运行了 {n} 段代码", actAsk: "询问了你 {n} 次", actOther: "调用了 {name}", actWeb: "联网搜索了 {n} 次", actBrowse: "阅读了 {n} 个网页", ingWeb: "正在联网搜索", ingBrowse: "正在阅读",
     web: "联网", webOn: "联网搜索：已开启", webOff: "联网搜索：已关闭", webHint: "开启后 AI 可以搜索和阅读网页，查资料和最新信息；每次搜索、每读一个网页按次计费",
     runCode: "运行代码", ingRead: "正在读取", ingList: "正在查看", ingSearch: "正在搜索", ingWrite: "正在写入", ingEdit: "正在修改", ingDelete: "正在删除", ingRun: "正在运行代码", ingAsk: "正在询问你", ingOther: "正在执行", current: "当前", jumpEnd: "回到最新",
-    sTabModel: "模型", debug: "调试", dCalls: "调用", dRequests: "请求", dEvents: "事件", dContext: "上下文", dTools: "工具", dClear: "清空记录", dFilter: "按类型过滤",
+    sTabModel: "模型", sTabContext: "上下文", sCompact: "上下文快满时", sCompactSummary: "把较早的对话写成摘要（多一次模型调用）", sCompactTrim: "只裁剪：先删旧的工具结果，再删最早的对话", sCompactAt: "剩余少于多少 tokens 时开始", sKeepRecent: "原样保留最近多少 tokens", sDefaultN: "默认（{n}）", sCompactNote: "{model}：剩余 {at} tokens 时开始，原样保留约 {keep} tokens（最多为上下文 {window} 的 20% / 40%）", sCompactNoteTrim: "{model}：剩余少于 {at} tokens 时裁剪（最多为上下文 {window} 的 20%）", autoTrim: "自动裁剪", debug: "调试", dCalls: "调用", dRequests: "请求", dEvents: "事件", dContext: "上下文", dTools: "工具", dClear: "清空记录", dFilter: "按类型过滤",
     dNoCalls: "还没有工具调用。", dNoRequests: "还没有模型请求。每次调用模型都会记在这里，包括发了什么、收到什么。", dNoEvents: "还没有事件。",
     dSystem: "系统提示词", dMessages: "发给模型的消息", dPayload: "请求内容", dResponse: "响应", dRun: "运行", dTurn: "第 {n} 轮", sent: "已发送", justNow: "刚刚", minutesAgo: "{n} 分钟前", hoursAgo: "{n} 小时前", context: "上下文", copy: "复制", copied: "已复制", rewind: "回退到这里", rewindTitle: "回退到这条消息", regen: "重新回答", regenTitle: "重新回答这个问题", regenMsg: "这个回答及之后的对话会被删除，问题重新发送。", delTurn: "删除", delTurnTitle: "删除这一轮问答？", delTurnMsg: "这条提问和它的回答会从对话中删除，文件不受影响。", replyCost: "费用：{cost}", replyUsage: "输入 {in} · 输出 {out} · {calls} 次调用",
     rewindMsg: "它之后的对话会被删除，消息内容放回输入框。", rewindFiles: "同时把目录里的文件恢复到那一刻", rewindGone: "这条消息已不在对话里（可能已被压缩）。", rewindSnapshot: "{time} 时的 {n} 个文件（{size}）", rewindPartial: "超过 2 MB 的文件没进快照，会保持原样。", rewindGoneFile: "{path} 已不在目录里。",
@@ -412,7 +413,7 @@ const CSS = tokenCSS() + `
 .ra-set .ra-fld{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--ra-fg-muted)}
 .ra-set input[type=number]{font:inherit;font-size:13px;color:var(--ra-fg);background:var(--ra-bg);border:1px solid var(--ra-border);border-radius:8px;padding:6px 12px;min-height:34px;box-sizing:border-box;outline:0;width:100%;margin:0}
 .ra-set input:focus{border-color:var(--ra-accent);box-shadow:0 0 0 3px var(--ra-accent-subtle)}
-.ra-set .ra-row{display:flex;gap:8px;align-items:center}
+.ra-set .ra-row{display:flex;gap:8px;align-items:center;padding:0}
 .ra-set .ra-row>*{flex:1;min-width:0}
 .ra-set .ra-lim{font-size:11px;color:var(--ra-fg-muted);margin-top:-4px}
 .ra-set .ra-btns{justify-content:space-between}
@@ -2555,7 +2556,9 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   });
 
   /* --- settings --- */
-  type UserSettings = { model?: string; maxTurns?: number; maxTokens?: number; reasoningEffort?: string };
+  type UserSettings = { model?: string; maxTurns?: number; maxTokens?: number; reasoningEffort?: string; summarize?: boolean; reserveTokens?: number; keepRecentTokens?: number };
+  // The app's own compaction: what "default" means in the settings.
+  const hostCompaction = { summarize: agentOpts.compaction !== false, ...(typeof agentOpts.compaction === "object" ? agentOpts.compaction : {}) };
   const SET_KEY = `__runapps_agent_chat:${project}:settings`;
   const readSettings = (): UserSettings => { try { return JSON.parse(localStorage.getItem(SET_KEY) || "{}") as UserSettings; } catch { return {}; } };
   const writeSettings = (v: UserSettings) => { try { if (Object.keys(v).length) localStorage.setItem(SET_KEY, JSON.stringify(v)); else localStorage.removeItem(SET_KEY); } catch { /* private mode */ } };
@@ -2576,7 +2579,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   /** Puts the user's settings on an agent (every open session gets the same ones). */
   const applyTo = (ag: Agent, s: UserSettings, p: "ask" | "auto" | null) => {
     const hostEffort = (agentOpts.extra as { reasoning_effort?: unknown } | undefined)?.reasoning_effort;
-    ag.configure({ model: s.model ?? agentOpts.model, maxTurns: s.maxTurns ?? agentOpts.maxTurns ?? 100, maxTokens: s.maxTokens ?? (typeof agentOpts.maxTokens === "number" ? agentOpts.maxTokens : "auto"), permissions: p ?? agentOpts.permissions ?? "ask", reasoningEffort: s.reasoningEffort ?? (typeof hostEffort === "string" ? hostEffort : null) });
+    ag.configure({ model: s.model ?? agentOpts.model, maxTurns: s.maxTurns ?? agentOpts.maxTurns ?? 100, maxTokens: s.maxTokens ?? (typeof agentOpts.maxTokens === "number" ? agentOpts.maxTokens : "auto"), permissions: p ?? agentOpts.permissions ?? "ask", reasoningEffort: s.reasoningEffort ?? (typeof hostEffort === "string" ? hostEffort : null), compaction: { summarize: s.summarize ?? hostCompaction.summarize, reserveTokens: s.reserveTokens ?? hostCompaction.reserveTokens, keepRecentTokens: s.keepRecentTokens ?? hostCompaction.keepRecentTokens } });
     modelEl.textContent = ag.model ?? ""; modelEl.style.display = ag.model ? "" : "none";
   };
   const saveSettings = (next: UserSettings) => { userSettings = next; writeSettings(next); for (const ag of live.values()) applyTo(ag, next, permChoice); showUsage_(agent); };
@@ -2660,6 +2663,41 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     const own = h("div", "ra-pane");
     own.append(field(t.sModel, modelSel.el), lim, field(t.sEffort, effortSel.el), effortNote, field(t.sMaxTurns, turns), field(t.sMaxTokens, tokRow));
     if (permissionsSetting !== false) own.append(field(t.sPerms, perm.el));
+    // Context: how the conversation is kept within the model's window.
+    const cc = cur.compaction;
+    const sumSel = sel([{ value: "summary", label: t.sCompactSummary }, { value: "trim", label: t.sCompactTrim }], cc.summarize === false ? "trim" : "summary");
+    const numPick = (value: number | undefined, def: number) => {
+      const mode = sel([{ value: "auto", label: t.sDefaultN.replace("{n}", fmtTokens(def)) }, { value: "n", label: t.sCustomN }], value !== undefined && value !== def ? "n" : "auto");
+      const input = h("input"); input.type = "number"; input.min = "1024"; input.step = "1024"; input.value = String(value ?? def);
+      const row = h("div", "ra-row"); row.append(mode.el, input);
+      const sync = () => { input.style.display = mode.value === "n" ? "" : "none"; };
+      mode.el.addEventListener("change", sync); sync();
+      /** The number chosen, or undefined for the default. */
+      const read = (): number | undefined => { if (mode.value !== "n") return undefined; const v = parseInt(input.value, 10); return Number.isFinite(v) && v >= 1024 ? v : undefined; };
+      return { row, read, mode, input };
+    };
+    const atPick = numPick(cc.reserveTokens, hostCompaction.reserveTokens ?? DEFAULT_COMPACTION.reserveTokens);
+    const keepPick = numPick(cc.keepRecentTokens, hostCompaction.keepRecentTokens ?? DEFAULT_COMPACTION.keepRecentTokens);
+    const keepField = field(t.sKeepRecent, keepPick.row);
+    const compactNote = h("div", "ra-lim");
+    const showCompact = () => {
+      const summary = sumSel.value === "summary";
+      keepField.style.display = summary ? "" : "none";
+      // What the choice comes to with the model picked above: the thresholds are capped by its window.
+      const m = chosenModel();
+      const inCap = agentOpts.maxInputTokens;
+      const known = typeof m?.max_input_tokens === "number" && m.max_input_tokens > 0 ? m.max_input_tokens : 128_000;
+      const window = typeof inCap === "number" ? Math.min(inCap, known) : known;
+      const r = resolveSettings(window, { reserveTokens: atPick.read() ?? hostCompaction.reserveTokens, keepRecentTokens: keepPick.read() ?? hostCompaction.keepRecentTokens });
+      const name = m?.id ?? (modelSel.value || t.sDefault);
+      compactNote.textContent = (summary ? t.sCompactNote.replace("{keep}", fmtTokens(r.keepRecentTokens)) : t.sCompactNoteTrim)
+        .replace("{model}", name).replace("{at}", fmtTokens(r.reserveTokens)).replace("{window}", fmtTokens(window));
+    };
+    for (const el of [sumSel.el, modelSel.el, atPick.mode.el, keepPick.mode.el]) el.addEventListener("change", showCompact);
+    for (const el of [atPick.input, keepPick.input]) el.addEventListener("input", showCompact);
+    showCompact();
+    const ctxPane = h("div", "ra-pane");
+    ctxPane.append(field(t.sCompact, sumSel.el), field(t.sCompactAt, atPick.row), keepField, compactNote);
     // The host's own settings, each tab a pane: drawn here, read back on Apply.
     const hostReads: Array<() => void> = [];
     const hostPane = (tab: SettingsTab) => {
@@ -2684,11 +2722,11 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
       }
       return pane;
     };
-    const panes = [own, ...(settingsTabs ?? []).map(hostPane)];
+    const panes = [own, ctxPane, ...(settingsTabs ?? []).map(hostPane)];
     if (panes.length > 1) {
       // Tabs: the chat's own first, then the host's; the panel reopens on the tab last shown.
       const bar = h("div", "ra-tabs"); bar.setAttribute("role", "tablist");
-      const tabs = [t.sTabModel, ...(settingsTabs ?? []).map((x) => x.label)].map((label, i) => {
+      const tabs = [t.sTabModel, t.sTabContext, ...(settingsTabs ?? []).map((x) => x.label)].map((label, i) => {
         const b = h("button", "ra-tab", label); b.type = "button"; b.setAttribute("role", "tab");
         b.addEventListener("click", () => show(i));
         return b;
@@ -2721,6 +2759,10 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
       if (tokMode.value === "n") { const k = parseInt(tokN.value, 10); if (Number.isFinite(k) && k > 0) next.maxTokens = k; }
       if (effortSel.value && !effortSel.disabled) next.reasoningEffort = effortSel.value;
       if (perm.value === "ask" || perm.value === "auto") permChoice = perm.value;
+      const summarize = sumSel.value === "summary";
+      if (summarize !== hostCompaction.summarize) next.summarize = summarize;
+      const at = atPick.read(); if (at !== undefined) next.reserveTokens = at;
+      const keep = keepPick.read(); if (keep !== undefined) next.keepRecentTokens = keep;
       for (const read of hostReads) read();
       saveSettings(next);
       closeMenu(); ui.notify(t.applied);
@@ -3067,14 +3109,13 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
       const price = priceOf(info);
       const pct = Math.round((c.used / c.window) * 100);
       const u = a.usage;
-      const comp = agentOpts.compaction;
       const lines = [
         `- ${t.sModel}: ${a.model || (await loadModels()).find((m) => m.is_default)?.id || t.sDefault}`,
         `- ${t.context}: ${pct < 1 && c.used ? "<1" : pct}% · ${fmtTokens(c.used)} / ${fmtTokens(c.window)} tokens · ${t.sMaxTokens} ${fmtTokens(lim.output)}`,
         price ? `- ${t.sPrice}: ${price}` : "",
         `- ${t.messagesLabel}: ${a.messages.length}`,
         u.calls ? `- ${fill(t.usageLine.replace("{cost}", fmtCost(u.total_cost, info?.price?.currency)).replace("{tokens}", fmtTokens(u.prompt_tokens + u.completion_tokens)).replace("{calls}", String(u.calls)))}` : "",
-        comp === false ? "" : `- ${t.autoCompact}: ${t.autoCompactAt.replace("{n}", fmtTokens(Math.min(16_384, Math.floor(c.window * 0.2))))}`,
+        `- ${compactLine(a, c.window)}`,
         a.workspace ? `- ${t.directory}: \`${a.workspace.id}\`` : "",
       ].filter(Boolean);
       addNote(t.context, lines.join("\n"));
@@ -3129,6 +3170,8 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     });
   };
   const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+  /** "Auto-compaction: when less than 16k tokens are left" (or Auto-trim), as the agent will do it now. */
+  const compactLine = (a: Agent, window: number) => { const c = a.compactionFor(window); return `${c.summarize ? t.autoCompact : t.autoTrim}: ${t.autoCompactAt.replace("{n}", fmtTokens(c.reserveTokens))}`; };
   const pctOf = (used: number, window: number) => { const p = used / window; return used && p < 0.01 ? "<1%" : `${Math.round(Math.min(1, p) * 100)}%`; };
   /** The usage panel: how full the context is, what the conversation has cost, and Compact now. */
   const fillUsage = (panel: HTMLElement, a: Agent, c: { used: number; window: number }) => {
@@ -3142,7 +3185,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
       const cell = h("div"); cell.append(h("small", "", k), h("b", "", v)); grid.append(cell);
     }
     panel.replaceChildren(head, bar, sub, grid);
-    if (agentOpts.compaction !== false) panel.append(h("div", "ra-unote", `${t.autoCompact}: ${t.autoCompactAt.replace("{n}", fmtTokens(Math.min(16_384, Math.floor(c.window * 0.2))))}`));
+    panel.append(h("div", "ra-unote", compactLine(a, c.window)));
     const foot = h("div", "ra-mf");
     const compactBtn = h("button", "ra-btn xs ghost"); compactBtn.type = "button"; compactBtn.textContent = t.compactNow; compactBtn.disabled = a.busy || compacting;
     compactBtn.addEventListener("click", () => {

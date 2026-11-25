@@ -161,6 +161,29 @@ test("compaction — a failing summariser falls back to trimming; compaction:fal
   assert.ok(r2.every((r) => r.stream), "no summariser call with compaction:false");
 });
 
+test("compaction — configure({ compaction }) switches summaries off and on and moves the thresholds mid-conversation", async () => {
+  const big = () => reply("a " + "y".repeat(3000));
+  const sumReply = { id: "s", object: "chat.completion", created: 1, model: "m", choices: [{ index: 0, message: { role: "assistant", content: "## Goal\nx" }, finish_reason: "stop" }], usage: { total_cost: 0 } };
+  const { client, requests } = scripted([...Array(7)].map(big).concat([reply("done")]), [sumReply, sumReply, sumReply], 4000);
+  const agent = createAgent(client, { model: "m", sandbox: false, askUser: false, compaction: { reserveTokens: 500 } });
+  assert.deepEqual(agent.settings.compaction, { summarize: true, reserveTokens: 500 });
+  assert.deepEqual(agent.compactionFor(4000), { summarize: true, reserveTokens: 500, keepRecentTokens: 1600 });
+  // Thresholds are capped by the window; a threshold named without a number is the default again.
+  agent.configure({ compaction: { summarize: false, reserveTokens: 100000, keepRecentTokens: 300 } });
+  assert.deepEqual(agent.compactionFor(4000), { summarize: false, reserveTokens: 800, keepRecentTokens: 300 });
+  agent.configure({ compaction: { keepRecentTokens: undefined } });
+  assert.deepEqual(agent.settings.compaction, { summarize: false, reserveTokens: 100000 });
+  const events = [];
+  agent.on("compaction", (e) => events.push(e));
+  for (const q of ["q0", "q1", "q2", "q3"]) await agent.prompt(q);
+  assert.ok(events.length && events.every((e) => !e.summary), "only trimming while summaries are off");
+  assert.ok(requests.every((r) => r.stream), "no summariser call");
+  agent.configure({ compaction: { summarize: true } });
+  for (const q of ["q4", "q5", "q6", "q7"]) await agent.prompt(q);
+  assert.ok(events.some((e) => e.summary), "summaries again once switched on");
+  assert.ok(requests.some((r) => !r.stream));
+});
+
 test("templates — argument parsing and substitution follow pi", () => {
   assert.deepEqual(parseCommandArgs(`a "b c" '' d`), ["a", "b c", "", "d"]);
   assert.equal(substituteArgs("Review $1 for $ARGUMENTS; ${2:-main}; ${@:2}", ["x"]), "Review x for x; main; ");
