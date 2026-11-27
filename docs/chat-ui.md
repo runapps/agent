@@ -27,6 +27,7 @@
 - **Tool calls** — one quiet line per chain of calls, worded from the tools ("read 2 files, edited 1 file"), opening to a card per call with arguments, result (pictures a tool returned shown under it), duration and status.
 - **Questions** — `ask_user` and confirmations appear inline above the composer; while one waits the composer folds to a line, and answering brings the view back to the latest output. A short chat (under 420 px) keeps its composer compact.
 - **The composer** — Enter sends (the ↵ button appears once there is something to send), Shift+Enter breaks a line. While the agent runs, the ↵ becomes a stop square, Enter **steers** (inserts into the current task) and ⌘↵ / Ctrl+↵ **queues** a follow-up (with typed text, *Steer* and *Follow-up* buttons appear too); queued messages sit in a card above the box with *send now*, *edit* and *remove*.
+- **Auto-run** — the shield beside the paperclip and globe: a click lets every tool run without asking (deleting, overwriting and publishing included; the button turns amber, "⚡ Auto", and a note says so once), another click asks again. Each permission question also offers *Always allow (this app)*, which turns it on. The choice is kept per app in the browser and shared with the *Tool permissions* setting; a user who never chose gets the app's `permissions` (`"ask"` by default, `"auto"` to start on). `ask_user` questions are not permissions and are always asked.
 - **Attachments** — paperclip, drag and drop, or paste. Files are saved under `/uploads/` in the conversation's directory and named in the message; pictures also go to the model as images — unless the model is known to be text-only: then they stay files and the user is told the model cannot see them. A video (25 MB at most) goes to the model as a video unless the model is known not to take one. Without a directory, a text file or a PDF's text goes into the message itself. 20 MB per file.
 - **Files** — the header's *Files* button opens the directory: a tree, an editor (⌘S, word wrap, Markdown preview), picture and PDF previews, upload, new file, download (folders as zip). File paths in replies open there. Live: changes by the agent show at once.
 - **Skills** — the *Skills* button lists the skills (with a count), uploads zips, removes the user's own.
@@ -109,7 +110,7 @@ Typing `/` lists the built-in commands, then the directory's prompt templates an
 | `headerEnd` | | Buttons of your own after the settings gear (a close button). |
 | `composerActions` | | Buttons of your own in the composer's toolbar (see below). |
 | `settingsTabs` | | Tabs of your own in the settings panel (see below). |
-| `permissionsSetting` | on | The *Tool permissions* choice in the settings; `false` for an app that decides when to ask itself. |
+| `permissionsSetting` | on | The auto-run button, *Always allow (this app)* on permission questions, and the *Tool permissions* choice in the settings; `false` for an app that decides when to ask itself. Not shown when `permissions` is a function or `agent` is given. |
 | `rewindState` | | `{ label, take(), restore(value) }`: your app's own state (an editor's text, a form) snapshotted as each message is sent; rewinding offers `label` as a checkbox and calls `restore` with that snapshot. Needs a workspace. |
 | `onSession(agent)` | | Called with each conversation's agent as it opens. |
 

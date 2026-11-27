@@ -1238,7 +1238,7 @@ export class Agent {
     else if (tool.destructive) question = `Allow ${tool.name}?`;
     if (question === false) return true;
     const { title, message, always, ok, body } = typeof question === "string" ? { title: question, message: undefined, always: undefined, ok: undefined, body: undefined } : question;
-    return this.ui.confirm(title, message, { danger: !!tool.destructive, signal, always, ...(ok ? { ok } : {}), ...(body ? { body } : {}) });
+    return this.ui.confirm(title, message, { danger: !!tool.destructive, signal, always, permission: true, ...(ok ? { ok } : {}), ...(body ? { body } : {}) });
   }
 
   /** After an abort, every open tool call gets a result so the transcript stays valid. */

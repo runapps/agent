@@ -220,11 +220,13 @@ export interface AgentUI {
    * Yes/no question; resolves false when dismissed. With `always`, a UI may
    * offer a third answer under its label ("Always allow"): it calls
    * `onChoose` and resolves true. A UI that does not just answers yes or no.
+   * `permission` is set when the question is the agent asking whether a
+   * tool may run (`permissions: "ask"`), not a tool's own question.
    */
   confirm(
     title: string,
     message?: string,
-    opts?: { ok?: string; cancel?: string; danger?: boolean; signal?: AbortSignal; always?: { label: string; onChoose: () => void }; body?: () => HTMLElement },
+    opts?: { ok?: string; cancel?: string; danger?: boolean; signal?: AbortSignal; always?: { label: string; onChoose: () => void }; body?: () => HTMLElement; permission?: boolean },
   ): Promise<boolean>;
   /**
    * Pick one (or several with `multi`) of `options`; `allowOther` adds a

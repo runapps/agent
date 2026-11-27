@@ -143,7 +143,17 @@ export interface ChatOptions extends Omit<AgentOptions, "workspace"> {
   onLink?: (href: string, text: string) => boolean | void;
   /** A tool card's file path becomes a link that calls this. */
   onOpenFile?: (path: string) => void;
-  /** The "Tool permissions" choice in the settings panel (default on). `false` for an app that decides when to ask itself (its own settings, its tools' `confirm`). */
+  /**
+   * The user's say over tool permissions (default on): the button beside the
+   * globe that switches between asking before destructive tools and running
+   * everything without asking ("Auto"), an "Always allow (this app)" answer
+   * on each permission question, and the "Tool permissions" choice in the
+   * settings panel. The choice is kept per app; the app's `permissions`
+   * ("ask" by default, "auto" to start in auto) is what a user who never
+   * chose gets. `false` for an app that decides when to ask itself (its own
+   * settings, its tools' `confirm`); hidden as well when `permissions` is a
+   * function or the chat was given its own `agent`.
+   */
   permissionsSetting?: boolean;
   /**
    * Your app's own state to put back on a rewind (an editor's text, a form):
@@ -285,7 +295,7 @@ const STRINGS = {
     attach: "Attach files", drop: "Drop files to attach", tooLarge: "is too large (max 20 MB)", remove: "Remove",
     toolsRunning: "Running", toolsDone: "Ran {n} tool calls", toolsDone1: "Ran 1 tool call", toolsFailed: "{n} failed",
     actRead: "read {n} file(s)", actList: "listed {n} folder(s)", actSearch: "searched {n} time(s)", actWrite: "wrote {n} file(s)", actEdit: "edited {n} file(s)", actDelete: "deleted {n} file(s)", actRun: "ran {n} snippet(s)", actAsk: "asked you {n} time(s)", actOther: "used {name}", actWeb: "searched the web {n} time(s)", actBrowse: "read {n} web page(s)", ingWeb: "Searching the web", ingBrowse: "Reading",
-    web: "Web", webOn: "Web search: on", webOff: "Web search: off", webHint: "When on, the AI can search the web and read pages for facts and recent news; each search and each page read is billed",
+    web: "Web", webOn: "Web search: on", webOff: "Web search: off", webHint: "When on, the AI can search the web and read pages for facts and recent news; each search and each page read is billed", perm: "Auto", permOn: "Auto-run: on", permOff: "Auto-run: off", permHintOn: "Tools run without asking, deleting, overwriting and publishing included. Click to ask first again.", permHintOff: "The AI asks before deleting, overwriting or publishing. Click to let every tool run without asking (remembered for this app).", permAlways: "Always allow (this app)", permAutoNote: "Auto-run is on: the AI will no longer ask before deleting, overwriting or publishing. Turn it off with the ⚡ button below.",
     runCode: "Run code", ingRead: "Reading", ingList: "Listing", ingSearch: "Searching", ingWrite: "Writing", ingEdit: "Editing", ingDelete: "Deleting", ingRun: "Running code", ingAsk: "Asking you", ingOther: "Running", current: "Current", jumpEnd: "Jump to the latest",
     sTabModel: "Model", sTabContext: "Context", sCompact: "When the context is nearly full", sCompactSummary: "Summarise older turns (one extra model call)", sCompactTrim: "Only trim: drop old tool results, then the oldest turns", sCompactAt: "Start when fewer tokens than this are left", sKeepRecent: "Keep this many of the newest tokens word for word", sDefaultN: "Default ({n})", sCompactNote: "{model}: starts with {at} tokens left and keeps about {keep} word for word (capped at 20% / 40% of its {window} window)", sCompactNoteTrim: "{model}: trims with fewer than {at} tokens left (capped at 20% of its {window} window)", autoTrim: "Auto-trim", debug: "Debug", dCalls: "Calls", dRequests: "Requests", dEvents: "Events", dContext: "Context", dTools: "Tools", dClear: "Clear the record", dFilter: "Filter by type",
     dNoCalls: "No tool calls yet.", dNoRequests: "No model requests yet. Each call to the model is listed here with what was sent and what came back.", dNoEvents: "No events yet.",
@@ -325,7 +335,7 @@ const STRINGS = {
     attach: "添加附件", drop: "松开即可添加附件", tooLarge: "太大了（最大 20 MB）", remove: "移除",
     toolsRunning: "正在执行", toolsDone: "执行了 {n} 个工具调用", toolsDone1: "执行了 1 个工具调用", toolsFailed: "{n} 个失败",
     actRead: "读取了 {n} 个文件", actList: "查看了 {n} 个目录", actSearch: "搜索了 {n} 次", actWrite: "写入了 {n} 个文件", actEdit: "修改了 {n} 个文件", actDelete: "删除了 {n} 个文件", actRun: "运行了 {n} 段代码", actAsk: "询问了你 {n} 次", actOther: "调用了 {name}", actWeb: "联网搜索了 {n} 次", actBrowse: "阅读了 {n} 个网页", ingWeb: "正在联网搜索", ingBrowse: "正在阅读",
-    web: "联网", webOn: "联网搜索：已开启", webOff: "联网搜索：已关闭", webHint: "开启后 AI 可以搜索和阅读网页，查资料和最新信息；每次搜索、每读一个网页按次计费",
+    web: "联网", webOn: "联网搜索：已开启", webOff: "联网搜索：已关闭", webHint: "开启后 AI 可以搜索和阅读网页，查资料和最新信息；每次搜索、每读一个网页按次计费", perm: "自动执行", permOn: "自动执行：已开启", permOff: "自动执行：已关闭", permHintOn: "所有操作直接执行，包括删除、覆盖和发布。点一下恢复先询问。", permHintOff: "删除、覆盖、发布前 AI 会先问你。点一下让所有操作直接执行（本应用记住）。", permAlways: "以后都允许（本应用）", permAutoNote: "已开启自动执行：删除、覆盖、发布等操作也不再询问。可在下方 ⚡ 按钮关闭。",
     runCode: "运行代码", ingRead: "正在读取", ingList: "正在查看", ingSearch: "正在搜索", ingWrite: "正在写入", ingEdit: "正在修改", ingDelete: "正在删除", ingRun: "正在运行代码", ingAsk: "正在询问你", ingOther: "正在执行", current: "当前", jumpEnd: "回到最新",
     sTabModel: "模型", sTabContext: "上下文", sCompact: "上下文快满时", sCompactSummary: "把较早的对话写成摘要（多一次模型调用）", sCompactTrim: "只裁剪：先删旧的工具结果，再删最早的对话", sCompactAt: "剩余少于多少 tokens 时开始", sKeepRecent: "原样保留最近多少 tokens", sDefaultN: "默认（{n}）", sCompactNote: "{model}：剩余 {at} tokens 时开始，原样保留约 {keep} tokens（最多为上下文 {window} 的 20% / 40%）", sCompactNoteTrim: "{model}：剩余少于 {at} tokens 时裁剪（最多为上下文 {window} 的 20%）", autoTrim: "自动裁剪", debug: "调试", dCalls: "调用", dRequests: "请求", dEvents: "事件", dContext: "上下文", dTools: "工具", dClear: "清空记录", dFilter: "按类型过滤",
     dNoCalls: "还没有工具调用。", dNoRequests: "还没有模型请求。每次调用模型都会记在这里，包括发了什么、收到什么。", dNoEvents: "还没有事件。",
@@ -729,6 +739,7 @@ const CSS = tokenCSS() + `
 .ra-chat .ra-cbtn:hover:not(:disabled){background:var(--ra-muted);color:var(--ra-fg)}
 .ra-chat .ra-cbtn svg{width:15px;height:15px}
 .ra-chat .ra-cbtn.ra-web.on{background:var(--ra-accent-subtle);color:var(--ra-accent-fg)}
+.ra-chat .ra-cbtn.ra-perm.on{background:var(--ra-warn-bg);color:var(--ra-warn-fg);box-shadow:inset 0 0 0 1px var(--ra-warn-border)}
 .ra-files{display:flex;flex-wrap:wrap;gap:6px;padding:0 0 6px}
 .ra-chip{display:inline-flex;align-items:center;gap:10px;max-width:min(100%,340px);height:44px;border:1px solid var(--ra-border);border-radius:12px;padding:0 12px 0 10px;font-size:14px;background:var(--ra-panel);white-space:nowrap}
 .ra-chip img{width:30px;height:30px;object-fit:cover;border-radius:6px;flex:none}
@@ -1355,7 +1366,35 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     drawWeb();
     for (const a of live.values()) applyWeb(a);
   });
-  left.append(attachBtn, webBtn, ...hostActions, hint);
+  // 自动执行: every tool runs without asking; the user's choice kept per app (the app's `permissions` until they choose).
+  const PERM_KEY = `__runapps_agent_chat:${project}:perm`;
+  const permOwn = !givenAgent && typeof agentOpts.permissions !== "function";
+  const permShown = permOwn && permissionsSetting !== false;
+  let permChoice: "ask" | "auto" | null = (() => { if (!permShown) return null; try { const v = localStorage.getItem(PERM_KEY); if (v === "ask" || v === "auto") return v; } catch { /* private mode */ } return null; })();
+  const permAuto = () => (permChoice ?? agentOpts.permissions ?? "ask") === "auto";
+  const permBtn = h("button", "ra-cbtn ra-perm"); permBtn.type = "button";
+  const drawPerm = () => {
+    const on = permAuto();
+    permBtn.innerHTML = on ? I.zap(15) + `<span>${escapeHTML(t.perm)}</span>` : I.shield(15);
+    permBtn.classList.toggle("on", on);
+    permBtn.classList.toggle("icon", !on);
+    permBtn.setAttribute("aria-pressed", String(on));
+    permBtn.setAttribute("aria-label", on ? t.permOn : t.permOff);
+    permBtn.title = `${on ? t.permOn : t.permOff}\n${on ? t.permHintOn : t.permHintOff}`;
+  };
+  drawPerm();
+  if (!permShown) permBtn.style.display = "none";
+  /** Sets the user's choice (null: back to the app's), on every open session; kept per app when `keep`. */
+  const setPerm = (p: "ask" | "auto" | null, quiet = false) => {
+    const was = permAuto();
+    permChoice = p;
+    if (permShown) { try { if (p) localStorage.setItem(PERM_KEY, p); else localStorage.removeItem(PERM_KEY); } catch { /* private mode */ } }
+    drawPerm();
+    for (const a of live.values()) a.configure({ permissions: p ?? agentOpts.permissions ?? "ask" });
+    if (!quiet && !was && permAuto()) ui.notify(t.permAutoNote);
+  };
+  permBtn.addEventListener("click", () => setPerm(permAuto() ? "ask" : "auto"));
+  left.append(attachBtn, webBtn, permBtn, ...hostActions, hint);
   bar.append(left, acts);
   box.append(cmds, files, ta, bar, fileInput);
   const drop = h("div", "ra-drop", t.drop);
@@ -1440,7 +1479,8 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   const wake = (id: string, shown = true) => { const w = waiters.get(id); waiters.delete(id); waiting.delete(id); w?.forEach((f) => f(shown)); };
   /** The chat's dialogs for one session: a question from a session that is not on screen waits until it is (or its run stops). */
   const uiFor = (id: string): AgentUI => ({
-    confirm: async (title, message, o) => ((await whenCurrent(id, o?.signal)) ? ui.confirm(title, message, o) : false),
+    // A permission question gets "Always allow (this app)", which turns auto-run on (a tool's own `always` keeps its place).
+    confirm: async (title, message, o) => ((await whenCurrent(id, o?.signal)) ? ui.confirm(title, message, o?.permission && permShown && !o.always ? { ...o, always: { label: t.permAlways, onChoose: () => setPerm("auto") } } : o) : false),
     select: async (title, options, o) => ((await whenCurrent(id, o?.signal)) ? ui.select(title, options, o) : null),
     input: async (title, o) => ((await whenCurrent(id, o?.signal)) ? ui.input(title, o) : null),
     notify: (m, l) => ui.notify(m, l),
@@ -2574,7 +2614,6 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   const readSettings = (): UserSettings => { try { return JSON.parse(localStorage.getItem(SET_KEY) || "{}") as UserSettings; } catch { return {}; } };
   const writeSettings = (v: UserSettings) => { try { if (Object.keys(v).length) localStorage.setItem(SET_KEY, JSON.stringify(v)); else localStorage.removeItem(SET_KEY); } catch { /* private mode */ } };
   let userSettings: UserSettings = givenAgent ? {} : readSettings();
-  let permChoice: "ask" | "auto" | null = null;  // not persisted: allowing everything is a per-page decision
   const hasSettings = opts.settings ?? !givenAgent;
   let settingsTab = 0;
   if (!hasSettings) setBtn.style.display = "none";
@@ -2761,7 +2800,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
         if (f instanceof HTMLElement || f.default === undefined) continue;
         if (f.type === "toggle") { if (f.value() !== f.default) f.onChange(f.default); } else if (f.value() !== f.default) f.onChange(f.default);
       }
-      userSettings = {}; writeSettings({}); permChoice = null; for (const ag of live.values()) applyTo(ag, {}, null); closeMenu(); ui.notify(t.applied); showUsage_(agent); });
+      userSettings = {}; writeSettings({}); setPerm(null, true); for (const ag of live.values()) applyTo(ag, {}, null); closeMenu(); ui.notify(t.applied); showUsage_(agent); });
     applyB.addEventListener("click", () => {
       const next: UserSettings = {};
       if (modelSel.value) next.model = modelSel.value;
@@ -2769,7 +2808,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
       const n = parseInt(turns.value, 10); if (Number.isFinite(n) && n > 0 && Math.min(1000, n) !== (agentOpts.maxTurns ?? 100)) next.maxTurns = Math.min(1000, n);
       if (tokMode.value === "n") { const k = parseInt(tokN.value, 10); if (Number.isFinite(k) && k > 0) next.maxTokens = k; }
       if (effortSel.value && !effortSel.disabled) next.reasoningEffort = effortSel.value;
-      if (perm.value === "ask" || perm.value === "auto") permChoice = perm.value;
+      if ((perm.value === "ask" || perm.value === "auto") && perm.value !== (permAuto() ? "auto" : "ask")) setPerm(perm.value);
       const summarize = sumSel.value === "summary";
       if (summarize !== hostCompaction.summarize) next.summarize = summarize;
       const at = atPick.read(); if (at !== undefined) next.reserveTokens = at;

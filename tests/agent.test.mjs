@@ -690,6 +690,20 @@ test("agent — a confirm's always answer runs onChoose and allows the call", as
   assert.equal(ran, 1);
 });
 
+test("agent — a permission question is marked as one; switching to auto from it lets later calls run unasked", async () => {
+  let asked = 0, ran = 0, marked;
+  const wipe = defineTool({ name: "wipe", description: "wipe", destructive: true, parameters: { type: "object", properties: {}, additionalProperties: false }, execute: () => { ran++; return "wiped"; } });
+  const { client } = scripted([reply({ calls: [{ name: "wipe", args: {} }] }), reply({ calls: [{ name: "wipe", args: {} }] }), reply({ text: "ok" })]);
+  let agent;
+  // What renderChat's "Always allow (this app)" does: configure the agent to auto, then allow this call.
+  const ui = { confirm: async (_t, _m, o) => { asked++; marked = o?.permission; agent.configure({ permissions: "auto" }); return true; }, select: async () => null, input: async () => null, notify() {} };
+  agent = createAgent(client, { model: "m", tools: [wipe], sandbox: false, askUser: false, ui });
+  await agent.prompt("go");
+  assert.equal(marked, true);
+  assert.equal(asked, 1, "the second call ran without a question");
+  assert.equal(ran, 2);
+});
+
 test("agent — a confirm's ok label and body reach the UI; what the user set in the body, the tool reads", async () => {
   let picked = null, sawOk, ran;
   const apply = defineTool({
