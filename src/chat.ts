@@ -17,6 +17,7 @@ import { escapeHTML } from "./markdown.js";
 import { VirtualList, type VRow } from "./vlist.js";
 import { chooseFiles, downloadBlob, h, I, modal, modalConfirm, renderMD, setFileDialog, type FileDialog } from "./dom.js";
 import { selectBox, SELECT_CSS, type SelectBox } from "./select.js";
+import { Scheduler, scheduleTools, localSchedules, makeTask, changeTask, describeSchedule, formatLocalTime, nextRun, checkSchedule, parseLocalTime, type Schedule, type ScheduledTask, type ScheduleStore, type ScheduleLimits } from "./schedule.js";
 import { DEFAULT_COMPACTION, resolveSettings } from "./compaction.js";
 import { filesPanel, freePath } from "./files-panel.js";
 import { debugPanel } from "./debug-panel.js";
@@ -134,6 +135,21 @@ export interface ChatOptions extends Omit<AgentOptions, "workspace"> {
    * own; `false` hides it, `true` shows it anyway.
    */
   webSearch?: boolean;
+  /**
+   * Scheduled tasks (default off): a *Scheduled* button in the header lists
+   * them (add, edit, pause, run now, delete, open a task's conversation),
+   * and the agent gets tools to list, add, change and remove them. A task
+   * is a prompt run at set times — once, every N minutes, daily at a time
+   * (on chosen weekdays), or by cron — in a conversation of its own. They
+   * run only while the app is open, each when it is due and the chat is
+   * idle (nothing running, no question open, the user not typing); one
+   * missed while the page was closed runs once on the next visit. Kept per
+   * app in localStorage unless `store` is given. `minMinutes` (default 5)
+   * is the shortest repeat, `maxTasks` (default 20) the most tasks;
+   * `tools: false` leaves the agent without the tools (the user manages
+   * them alone).
+   */
+  schedule?: boolean | (ScheduleLimits & { store?: ScheduleStore; tools?: boolean });
   /**
    * Called when a link in the conversation (a reply, its thinking, a tool
    * card) is clicked, before the chat's own handling: return `true` when you
@@ -294,7 +310,7 @@ const STRINGS = {
     attach: "Attach files", drop: "Drop files to attach", tooLarge: "is too large (max 20 MB)", remove: "Remove",
     toolsRunning: "Running", toolsDone: "Ran {n} tool calls", toolsDone1: "Ran 1 tool call", toolsFailed: "{n} failed",
     actRead: "read {n} file(s)", actList: "listed {n} folder(s)", actSearch: "searched {n} time(s)", actWrite: "wrote {n} file(s)", actEdit: "edited {n} file(s)", actDelete: "deleted {n} file(s)", actRun: "ran {n} snippet(s)", actAsk: "asked you {n} time(s)", actOther: "used {name}", actWeb: "searched the web {n} time(s)", actBrowse: "read {n} web page(s)", ingWeb: "Searching the web", ingBrowse: "Reading",
-    web: "Web", webOn: "Web search: on", webOff: "Web search: off", webHint: "When on, the AI can search the web and read pages for facts and recent news; each search and each page read is billed", permAlways: "Always allow (this app)", permAutoNote: "Auto-run is on: the AI will no longer ask before deleting, overwriting or publishing. Turn it off in Settings → Tool permissions.",
+    web: "Web", webOn: "Web search: on", webOff: "Web search: off", webHint: "When on, the AI can search the web and read pages for facts and recent news; each search and each page read is billed", permAlways: "Always allow (this app)", sched: "Scheduled", schedNew: "New task", schedNone: "No scheduled tasks yet. Ask the AI (\"every weekday at 9, summarise the news\") or add one.", schedHint: "Tasks run only while this app is open, and wait until the chat is idle. A run missed while it was closed happens once when you next open it.", schedName: "Name", schedPrompt: "What to do", schedWhen: "When", schedOnce: "Once", schedEvery: "Every", schedDaily: "Daily / weekly", schedCron: "Cron", schedMin: "minutes", schedHour: "hours", schedDay: "days", schedCronHint: "minute hour day month weekday, e.g. 0 9 * * 1-5", schedNext: "Next {time}", schedNoNext: "Will not run again", schedPaused: "Paused", schedRunning: "Running", schedLast: "Last {time} · {status}", schedOk: "done", schedErr: "failed", schedStopped: "stopped", schedRunNow: "Run now", schedPause: "Pause", schedResume: "Resume", schedEdit: "Edit", schedOpen: "Open its conversation", schedDel: "Delete task", schedDelMsg: "Delete \"{name}\"? Its conversation stays.", schedSave: "Save", schedBusy: "Another scheduled task is running; try again when it ends.", schedByAI: "by AI", schedRunHead: "⏰ Scheduled task \"{name}\" · {time}\n(Running unattended: the user may not be watching.)", schedStarted: "Scheduled task \"{name}\" started", schedFailed: "Scheduled task \"{name}\" failed: {error}", schedNamePh: "e.g. Morning news digest", schedPromptPh: "What the AI should do each time. Write it to stand alone: the run does not see this conversation.", schedDayNames: "Sun,Mon,Tue,Wed,Thu,Fri,Sat", tSchedList: "Scheduled tasks", tSchedAdd: "Schedule \"{name}\"", tSchedUpdate: "Change scheduled task", tSchedRemove: "Remove scheduled task", permAutoNote: "Auto-run is on: the AI will no longer ask before deleting, overwriting or publishing. Turn it off in Settings → Tool permissions.",
     runCode: "Run code", ingRead: "Reading", ingList: "Listing", ingSearch: "Searching", ingWrite: "Writing", ingEdit: "Editing", ingDelete: "Deleting", ingRun: "Running code", ingAsk: "Asking you", ingOther: "Running", current: "Current", jumpEnd: "Jump to the latest",
     sTabModel: "Model", sTabContext: "Context", sCompact: "When the context is nearly full", sCompactSummary: "Summarise older turns (one extra model call)", sCompactTrim: "Only trim: drop old tool results, then the oldest turns", sCompactAt: "Start when fewer tokens than this are left", sKeepRecent: "Keep this many of the newest tokens word for word", sDefaultN: "Default ({n})", sCompactNote: "{model}: starts with {at} tokens left and keeps about {keep} word for word (capped at 20% / 40% of its {window} window)", sCompactNoteTrim: "{model}: trims with fewer than {at} tokens left (capped at 20% of its {window} window)", autoTrim: "Auto-trim", debug: "Debug", dCalls: "Calls", dRequests: "Requests", dEvents: "Events", dContext: "Context", dTools: "Tools", dClear: "Clear the record", dFilter: "Filter by type",
     dNoCalls: "No tool calls yet.", dNoRequests: "No model requests yet. Each call to the model is listed here with what was sent and what came back.", dNoEvents: "No events yet.",
@@ -334,7 +350,7 @@ const STRINGS = {
     attach: "添加附件", drop: "松开即可添加附件", tooLarge: "太大了（最大 20 MB）", remove: "移除",
     toolsRunning: "正在执行", toolsDone: "执行了 {n} 个工具调用", toolsDone1: "执行了 1 个工具调用", toolsFailed: "{n} 个失败",
     actRead: "读取了 {n} 个文件", actList: "查看了 {n} 个目录", actSearch: "搜索了 {n} 次", actWrite: "写入了 {n} 个文件", actEdit: "修改了 {n} 个文件", actDelete: "删除了 {n} 个文件", actRun: "运行了 {n} 段代码", actAsk: "询问了你 {n} 次", actOther: "调用了 {name}", actWeb: "联网搜索了 {n} 次", actBrowse: "阅读了 {n} 个网页", ingWeb: "正在联网搜索", ingBrowse: "正在阅读",
-    web: "联网", webOn: "联网搜索：已开启", webOff: "联网搜索：已关闭", webHint: "开启后 AI 可以搜索和阅读网页，查资料和最新信息；每次搜索、每读一个网页按次计费", permAlways: "以后都允许（本应用）", permAutoNote: "已开启自动执行：删除、覆盖、发布等操作也不再询问。可在设置 → 工具权限里关闭。",
+    web: "联网", webOn: "联网搜索：已开启", webOff: "联网搜索：已关闭", webHint: "开启后 AI 可以搜索和阅读网页，查资料和最新信息；每次搜索、每读一个网页按次计费", permAlways: "以后都允许（本应用）", sched: "定时任务", schedNew: "新建", schedNone: "还没有定时任务。可以直接让 AI 安排（比如「每个工作日早上 9 点整理新闻」），或点新建。", schedHint: "定时任务只在本应用页面打开时运行，并等对话空闲时才开始；页面关闭期间错过的，下次打开时补跑一次。", schedName: "名称", schedPrompt: "要做什么", schedWhen: "时间", schedOnce: "一次", schedEvery: "每隔", schedDaily: "每天 / 每周", schedCron: "Cron", schedMin: "分钟", schedHour: "小时", schedDay: "天", schedCronHint: "分 时 日 月 周，如 0 9 * * 1-5", schedNext: "下次 {time}", schedNoNext: "不会再运行", schedPaused: "已暂停", schedRunning: "运行中", schedLast: "上次 {time} · {status}", schedOk: "完成", schedErr: "失败", schedStopped: "已停止", schedRunNow: "立即运行", schedPause: "暂停", schedResume: "恢复", schedEdit: "编辑", schedOpen: "打开它的对话", schedDel: "删除任务", schedDelMsg: "删除「{name}」？它的对话会保留。", schedSave: "保存", schedBusy: "另一个定时任务正在运行，结束后再试。", schedByAI: "AI 创建", schedRunHead: "⏰ 定时任务「{name}」 · {time}\n（无人值守运行：用户可能不在旁边。）", schedStarted: "定时任务「{name}」开始运行", schedFailed: "定时任务「{name}」失败：{error}", schedNamePh: "如：早间新闻摘要", schedPromptPh: "每次运行时 AI 要做的事。写完整：运行时看不到这段对话。", schedDayNames: "日,一,二,三,四,五,六", tSchedList: "查看定时任务", tSchedAdd: "安排定时任务「{name}」", tSchedUpdate: "修改定时任务", tSchedRemove: "删除定时任务", permAutoNote: "已开启自动执行：删除、覆盖、发布等操作也不再询问。可在设置 → 工具权限里关闭。",
     runCode: "运行代码", ingRead: "正在读取", ingList: "正在查看", ingSearch: "正在搜索", ingWrite: "正在写入", ingEdit: "正在修改", ingDelete: "正在删除", ingRun: "正在运行代码", ingAsk: "正在询问你", ingOther: "正在执行", current: "当前", jumpEnd: "回到最新",
     sTabModel: "模型", sTabContext: "上下文", sCompact: "上下文快满时", sCompactSummary: "把较早的对话写成摘要（多一次模型调用）", sCompactTrim: "只裁剪：先删旧的工具结果，再删最早的对话", sCompactAt: "剩余少于多少 tokens 时开始", sKeepRecent: "原样保留最近多少 tokens", sDefaultN: "默认（{n}）", sCompactNote: "{model}：剩余 {at} tokens 时开始，原样保留约 {keep} tokens（最多为上下文 {window} 的 20% / 40%）", sCompactNoteTrim: "{model}：剩余少于 {at} tokens 时裁剪（最多为上下文 {window} 的 20%）", autoTrim: "自动裁剪", debug: "调试", dCalls: "调用", dRequests: "请求", dEvents: "事件", dContext: "上下文", dTools: "工具", dClear: "清空记录", dFilter: "按类型过滤",
     dNoCalls: "还没有工具调用。", dNoRequests: "还没有模型请求。每次调用模型都会记在这里，包括发了什么、收到什么。", dNoEvents: "还没有事件。",
@@ -426,6 +442,25 @@ const CSS = tokenCSS() + `
 .ra-skm .ra-mi small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;line-height:1.45;margin-top:1px}
 .ra-skm .ra-skf{padding:8px 8px 4px;margin-top:4px;border-top:1px solid var(--ra-border);font-size:11.5px;color:var(--ra-fg-muted);line-height:1.5}
 .ra-skm.drop{outline:2px dashed var(--ra-accent);outline-offset:-4px}
+.ra-schm .ra-skb.on{background:var(--ra-accent-subtle);color:var(--ra-accent-fg)}
+.ra-schm .ra-mi.ra-off .ra-mtt{color:var(--ra-fg-muted)}
+.ra-schm .ra-mi small.ra-bad{color:var(--ra-red)}
+.ra-schm .ra-mi small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;-webkit-line-clamp:none}
+.ra-schf{display:flex;flex-direction:column;gap:10px;padding:6px 8px 6px}
+.ra-schf .ra-schh{font-size:13px;font-weight:600}
+.ra-schf .ra-fld{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--ra-fg-muted)}
+.ra-chat .ra-schf input:not([type=checkbox]),.ra-chat .ra-schf textarea{font:inherit;font-size:13px;color:var(--ra-fg);background:var(--ra-bg);border:1px solid var(--ra-border);border-radius:8px;padding:6px 10px;min-height:34px;box-sizing:border-box;outline:0;width:100%;margin:0}
+.ra-chat .ra-schf textarea{min-height:88px;resize:vertical;line-height:1.5}
+.ra-chat .ra-schf input:focus,.ra-chat .ra-schf textarea:focus{border-color:var(--ra-accent);box-shadow:0 0 0 3px var(--ra-accent-subtle)}
+.ra-schf .ra-row{display:flex;gap:8px;align-items:center}
+.ra-schf .ra-row>*{flex:1;min-width:0}
+.ra-schf .ra-row.ra-col2{flex-direction:column;align-items:stretch}
+.ra-schf .ra-days{display:flex;gap:4px}
+.ra-chat .ra-schf .ra-days button{flex:1;height:28px;border-radius:6px;border:1px solid var(--ra-border);font-size:12px;color:var(--ra-fg-muted)}
+.ra-chat .ra-schf .ra-days button.on{background:var(--ra-accent-subtle);border-color:transparent;color:var(--ra-accent-fg);font-weight:600}
+.ra-schf .ra-note{font-size:11.5px;color:var(--ra-fg-muted)}
+.ra-schf .ra-note.err{color:var(--ra-red)}
+.ra-schf .ra-btns{display:flex;justify-content:flex-end;gap:6px}
 .ra-set{padding:10px 12px;display:flex;flex-direction:column;gap:10px;width:min(360px,calc(100% - 24px))}
 /* The settings panel takes the chat's height under the header (a host may add fields of its own). */
 .ra-chat .ra-set{max-height:calc(100% - 72px)}
@@ -1223,7 +1258,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   injectStyles();
   const lang = pickLocale(opts.locale);
   const t = STRINGS[lang];
-  const { toolSettings, client: clientOpt, provider: providerOpt, agent: givenAgent, workspace: wsOpt, resume: resumeOpt, palette: paletteOpt, vars: varsOpt, className, debug: debugOpt, settings: _settingsOpt, skillsMenu, title, placeholder, emptyState, suggestions, sessions, locale: _l, theme, showUsage, attachments: attachOpt, fileDialog: fileDialogOpt, uploadsDir: uploadsOpt, onOpenFile, onLink, onSession, files: filesOpt, headerActions, headerEnd, settingsTabs, composerTop, composerActions, permissionsSetting, rewindState, nextPrompt, webSearch: webSearchOpt, ...agentOpts } = opts;
+  const { toolSettings, client: clientOpt, provider: providerOpt, agent: givenAgent, workspace: wsOpt, resume: resumeOpt, palette: paletteOpt, vars: varsOpt, className, debug: debugOpt, settings: _settingsOpt, skillsMenu, title, placeholder, emptyState, suggestions, sessions, locale: _l, theme, showUsage, attachments: attachOpt, fileDialog: fileDialogOpt, uploadsDir: uploadsOpt, onOpenFile, onLink, onSession, files: filesOpt, headerActions, headerEnd, settingsTabs, composerTop, composerActions, permissionsSetting, rewindState, nextPrompt, webSearch: webSearchOpt, schedule: scheduleOpt, ...agentOpts } = opts;
   const uploadsDir = "/" + (uploadsOpt ?? "/uploads").replace(/^\/+|\/+$/g, "");
   setFileDialog(fileDialogOpt);
   const provider: ModelProvider | null = providerOpt ? toProvider(providerOpt) : clientOpt ? toProvider(clientOpt) : givenAgent?.provider ?? null;
@@ -1270,6 +1305,8 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     return (n: number) => { b.textContent = String(n); b.style.display = n ? "" : "none"; btn.title = n ? `${label} · ${n}` : label; };
   };
   const setSkillCount = countBadge(skillsBtn, t.skills);
+  const schedBtn = h("button", "ra-btn ghost"); schedBtn.type = "button"; schedBtn.innerHTML = I.clock() + `<span>${escapeHTML(t.sched)}</span>`;
+  const setSchedCount = countBadge(schedBtn, t.sched);
   const histBtn = h("button", "ra-btn ghost"); histBtn.type = "button"; histBtn.innerHTML = I.hist() + `<span>${escapeHTML(t.history)}</span>`;
   // How many conversations there are (none shown while the open one is the only one).
   const setHistCount = countBadge(histBtn, t.history);
@@ -1283,9 +1320,9 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   const useBtn = h("button", "ra-btn ghost ra-usebtn"); useBtn.type = "button"; useBtn.style.display = "none";
   const setBtn = h("button", "ra-btn ghost"); setBtn.type = "button"; setBtn.innerHTML = I.gear(); setBtn.title = t.settings; setBtn.setAttribute("aria-label", t.settings);
   // In a narrow chat the labels fold away and only the icons show: each button keeps its name.
-  for (const [btn, label] of [[debugBtn, t.debug], [filesBtn, t.files], [skillsBtn, t.skills], [histBtn, t.history], [newBtn, t.newChat], [clearBtn, t.clearChat]] as const) { btn.setAttribute("aria-label", label); if (!btn.title) btn.title = label; }
+  for (const [btn, label] of [[debugBtn, t.debug], [filesBtn, t.files], [skillsBtn, t.skills], [schedBtn, t.sched], [histBtn, t.history], [newBtn, t.newChat], [clearBtn, t.clearChat]] as const) { btn.setAttribute("aria-label", label); if (!btn.title) btn.title = label; }
   for (const el of [...(headerActions ?? []), ...(headerEnd ?? []), ...(composerTop ? [composerTop] : []), ...(emptyState instanceof HTMLElement ? [emptyState] : [])]) el.classList.add("ra-host");
-  head.append(titleEl, modelEl, h("span", "ra-sp"), useBtn, debugBtn, filesBtn, skillsBtn, histBtn, newBtn, clearBtn, ...(headerActions ?? []), setBtn, ...(headerEnd ?? []));
+  head.append(titleEl, modelEl, h("span", "ra-sp"), useBtn, debugBtn, filesBtn, skillsBtn, schedBtn, histBtn, newBtn, clearBtn, ...(headerActions ?? []), setBtn, ...(headerEnd ?? []));
   if (title === false) head.style.display = "none";
   const log = h("div", "ra-log");
   const inner = h("div", "ra-col");
@@ -1424,6 +1461,8 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   let cmdIndex = 0;
   let cmdFrame: number | null = null;
   let unsub: Array<() => void> = [];
+  /** Run once when the chat is unmounted. */
+  const unmountHooks: Array<() => void> = [];
   let menu: HTMLElement | null = null;
   let mounted = true;
 
@@ -1472,7 +1511,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   /** Whether rewinding may restore files: only a directory of the session's own, kept in IndexedDB (not a folder on disk, not shared). */
   const restorable = (a: Agent) => !!a.workspace && typeof wsOpt === "function" && !a.workspace.root;
   const background = () => [...live.values()].filter((a) => a !== agent && (a.busy || a.queued.length > 0 || waiting.has(a.id)));
-  const titleOfAgent = (a: Agent) => { const text = titleOf({ v: 2, id: a.id, messages: a.messages, usage: a.usage, droppedTurns: 0, savedAt: 0 }); return text === UNTITLED ? t.untitled : text.length > 40 ? text.slice(0, 37) + "…" : text; };
+  const titleOfAgent = (a: Agent) => { const text = a.title ?? titleOf({ v: 2, id: a.id, messages: a.messages, usage: a.usage, droppedTurns: 0, savedAt: 0 }); return text === UNTITLED ? t.untitled : text.length > 40 ? text.slice(0, 37) + "…" : text; };
   const markBackground = () => histBtn.classList.toggle("ra-bg", background().length > 0);
   /** The Chats count: the conversations, open one included, shown once there is another (redrawn after a run, a switch, a delete). */
   let histTimer: ReturnType<typeof setTimeout> | null = null;
@@ -2266,7 +2305,14 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     },
   };
   /** Every tool the chat's agents get: the host's, plus the built-in suggestion tool. */
-  const chatTools: Tool[] = [...(agentOpts.tools ?? []), ...(nextPrompt ? [nextPromptTool as Tool] : [])];
+  // Scheduled tasks: the store, and the agent's tools over it (their cards in the chat's language).
+  const schedCfg = scheduleOpt ? (scheduleOpt === true ? {} : scheduleOpt) : null;
+  const schedStore: ScheduleStore | null = schedCfg ? schedCfg.store ?? localSchedules(`__runapps_agent_chat:${project}:schedules`) : null;
+  const schedLabels: Record<string, (a: { name?: string }) => string> = { schedule_list: () => t.tSchedList, schedule_add: (a) => t.tSchedAdd.replace("{name}", a.name ?? ""), schedule_update: () => t.tSchedUpdate, schedule_remove: () => t.tSchedRemove };
+  const schedTools: Tool[] = schedStore && schedCfg!.tools !== false
+    ? scheduleTools(schedStore, { ...schedCfg, onChange: () => refreshSched() }).map((x) => ({ ...x, display: { ...x.display, icon: I.clock(), label: schedLabels[x.name] } }))
+    : [];
+  const chatTools: Tool[] = [...(agentOpts.tools ?? []), ...(nextPrompt ? [nextPromptTool as Tool] : []), ...schedTools];
   const hiddenTools = new Set(chatTools.filter((x) => x.display?.hidden).map((x) => x.name));
   /** Send is there only while idle with something to send (text, a file, context); steer and follow-up only while busy with something to send. */
   const syncSend = () => {
@@ -2875,7 +2921,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     if (await modalConfirm(root, t.clearChat, t.confirmClear, { danger: true, ok: t.clearChat, cancel: t.cancel })) await clearConversation().catch((err) => ui.notify((err as Error).message, "error"));
   });
   document.addEventListener("click", onDocClick, true);
-  function onDocClick(e: Event) { if ((e.target as Element | null)?.closest?.(".ra-selp")) return; if (menu && !menu.contains(e.target as Node) && !histBtn.contains(e.target as Node) && !setBtn.contains(e.target as Node) && !skillsBtn.contains(e.target as Node) && !useBtn.contains(e.target as Node)) closeMenu(); }
+  function onDocClick(e: Event) { if ((e.target as Element | null)?.closest?.(".ra-selp")) return; if (menu && !menu.contains(e.target as Node) && !histBtn.contains(e.target as Node) && !setBtn.contains(e.target as Node) && !skillsBtn.contains(e.target as Node) && !schedBtn.contains(e.target as Node) && !useBtn.contains(e.target as Node)) closeMenu(); }
 
   /* --- skills menu --- */
   const skillInput = h("input"); skillInput.type = "file"; skillInput.accept = ".zip,application/zip"; skillInput.multiple = true; skillInput.style.display = "none";
@@ -2944,6 +2990,200 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     if (ws.userSkillsDir) mine.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); mine.classList.remove("drop"); void installZips(e.dataTransfer?.files); });
   };
   skillsBtn.addEventListener("click", () => void openSkills());
+
+  /* --- scheduled tasks --- */
+  if (!schedStore) schedBtn.style.display = "none";
+  const schedLimits: ScheduleLimits = { minMinutes: schedCfg?.minMinutes, maxTasks: schedCfg?.maxTasks };
+  const dayNames = t.schedDayNames.split(",");
+  const zhWords = /[\u4e00-\u9fff]/.test(t.sched);
+  const fmtShort = (ms: number) => { const s = formatLocalTime(ms); return s.slice(0, 4) === String(new Date().getFullYear()) ? s.slice(5) : s; };
+  /** Runs one task: in its own conversation (made on its first run), or the one conversation when the chat keeps only one. */
+  const runScheduled = async (task: ScheduledTask): Promise<{ status: "ok" | "error" | "stopped"; note?: string; cost?: number }> => {
+    await ready;
+    const text = `${t.schedRunHead.replace("{name}", task.name).replace("{time}", formatLocalTime(Date.now()))}\n\n${task.prompt}`;
+    let a: Agent;
+    if (givenAgent || oneChat) a = agent ?? givenAgent!;
+    else {
+      const sid = task.session ?? `sched_${task.id}`;
+      if (!task.session) { const cur = await schedStore!.get(task.id); if (cur) await schedStore!.put({ ...cur, session: sid }); }
+      a = agent?.id === sid ? agent : live.get(sid) ?? await makeAgent(sid);
+      if (a !== agent) { await a.ready(); live.set(sid, a); watchBackground(a); }
+    }
+    // Its own conversation is named after it (the first message would be the run's header).
+    if (!givenAgent && !oneChat) a.setTitle(`⏰ ${task.name}`);
+    ui.notify(t.schedStarted.replace("{name}", task.name));
+    const r = a === agent ? await promptFromHost(text) : await a.prompt(text);
+    refreshHistCount();
+    if (r.reason === "error" || r.reason === "max_turns") ui.notify(t.schedFailed.replace("{name}", task.name).replace("{error}", r.error?.message ?? r.reason), "warning");
+    return { status: r.reason === "done" ? "ok" : r.reason === "aborted" ? "stopped" : "error", ...(r.error ? { note: r.error.message } : r.reason === "max_turns" ? { note: "turn limit" } : {}), ...(r.usage?.total_cost ? { cost: r.usage.total_cost } : {}) };
+  };
+  /** Idle: nothing running in any conversation, no question open, not switching, the user not typing. */
+  const schedIdle = () => mounted && !switching && !!agent && asked === 0 && waiting.size === 0
+    && ![...live.values()].some((a) => a.busy || a.queued.length > 0)
+    && !(document.activeElement === ta && ta.value.trim());
+  const scheduler = schedStore ? new Scheduler({ store: schedStore, run: runScheduled, idle: schedIdle, lockPrefix: `__runapps_agent_chat:${project}:schedules`, onChange: () => refreshSched() }) : null;
+  if (scheduler) {
+    // Each run that ends is a moment the chat may have become idle: look again.
+    const again = () => setTimeout(() => void scheduler.tick(), 1500);
+    let lastBusy = false;
+    const poll = setInterval(() => { const b = !schedIdle(); if (lastBusy && !b) again(); lastBusy = b; }, 3000);
+    unmountHooks.push(() => { clearInterval(poll); scheduler.stop(); });
+  }
+  let schedView: "list" | "form" = "list";
+  const refreshSched = () => {
+    if (!schedStore) return;
+    void schedStore.list().then((all) => {
+      setSchedCount(all.filter((x) => x.enabled).length);
+      if (menu?.classList.contains("ra-schm") && schedView === "list") drawSchedList(menu);
+    }).catch(() => undefined);
+  };
+  const openSched = () => {
+    if (menu) { const was = menu.classList.contains("ra-schm"); closeMenu(); if (was) return; }
+    if (!schedStore) return;
+    const mine = h("div", "ra-menu ra-skm ra-schm");
+    menu = mine;
+    placeMenu(mine);
+    void drawSchedList(mine);
+  };
+  const drawSchedList = async (mine: HTMLElement) => {
+    schedView = "list";
+    let all: ScheduledTask[] = [];
+    try { all = await schedStore!.list(); } catch (err) { ui.notify((err as Error).message, "error"); }
+    if (menu !== mine) return;
+    all.sort((a, b) => (a.enabled === b.enabled ? (a.next ?? Infinity) - (b.next ?? Infinity) : a.enabled ? -1 : 1));
+    mine.replaceChildren();
+    const head = h("div", "ra-skh");
+    const add = h("button", "ra-btn xs solid"); add.type = "button"; add.innerHTML = I.plus(13) + `<span>${escapeHTML(t.schedNew)}</span>`;
+    add.addEventListener("click", () => drawSchedForm(mine, null));
+    head.append(h("span", "", all.length ? `${t.sched} · ${all.length}` : t.sched), add);
+    mine.append(head);
+    if (!all.length) mine.append(h("div", "ra-none", t.schedNone));
+    const statusWord = { ok: t.schedOk, error: t.schedErr, stopped: t.schedStopped } as const;
+    for (const task of all) {
+      const row = h("div", "ra-mi" + (task.enabled ? "" : " ra-off"));
+      const b = h("button"); b.type = "button"; b.title = t.schedEdit;
+      const name = h("span", "ra-mt");
+      const running = scheduler?.running.has(task.id);
+      if (running) name.append(h("span", "ra-spin"));
+      name.append(h("span", "ra-mtt", task.name));
+      if (running) name.append(h("span", "ra-skb on", t.schedRunning));
+      else if (!task.enabled) name.append(h("span", "ra-skb", t.schedPaused));
+      if (task.by === "agent") name.append(h("span", "ra-skb", t.schedByAI));
+      const when = `${describeSchedule(task.schedule, zhWords ? "zh" : "en")} · ${task.enabled && task.next ? t.schedNext.replace("{time}", fmtShort(task.next)) : task.enabled ? t.schedNoNext : t.schedPaused}`;
+      b.append(name, h("small", "", when));
+      if (task.last) b.append(h("small", task.last.status === "ok" ? "" : "ra-bad", t.schedLast.replace("{time}", fmtShort(task.last.at)).replace("{status}", statusWord[task.last.status] + (task.last.note ? ` (${task.last.note})` : ""))));
+      b.addEventListener("click", () => drawSchedForm(mine, task));
+      const act = (icon: string, title: string, fn: () => void, cls = "ra-x ra-ia") => { const x = h("button", cls); x.type = "button"; x.innerHTML = icon; x.title = title; x.setAttribute("aria-label", title); x.addEventListener("click", (e) => { e.stopPropagation(); fn(); }); return x; };
+      const runB = act(I.play(), t.schedRunNow, () => {
+        void scheduler!.runNow(task.id).then((ok) => { if (!ok) ui.notify(t.schedBusy, "warning"); });
+        setTimeout(refreshSched, 100);
+      });
+      const pauseB = act(task.enabled ? I.pause() : I.clock(13), task.enabled ? t.schedPause : t.schedResume, async () => {
+        try { const cur = await schedStore!.get(task.id); if (cur) await schedStore!.put(changeTask(cur, { enabled: !cur.enabled }, schedLimits)); } catch (err) { ui.notify((err as Error).message, "error"); }
+        refreshSched();
+      });
+      const openB = act(I.message(), t.schedOpen, () => { closeMenu(); if (task.session) void resume(task.session).catch((err) => ui.notify((err as Error).message, "error")); });
+      if (!task.session || givenAgent || oneChat) openB.style.display = "none";
+      const del = act(I.trash(), t.schedDel, async () => {
+        closeMenu();
+        if (!(await modalConfirm(root, t.schedDel, t.schedDelMsg.replace("{name}", task.name), { danger: true, ok: t.delete, cancel: t.cancel }))) return;
+        try { await schedStore!.delete(task.id); } catch (err) { ui.notify((err as Error).message, "error"); }
+        refreshSched();
+      }, "ra-x");
+      row.append(b, runB, pauseB, openB, del);
+      mine.append(row);
+    }
+    mine.append(h("div", "ra-skf", t.schedHint));
+  };
+  /** The add / edit form, in the same menu. */
+  const drawSchedForm = (mine: HTMLElement, task: ScheduledTask | null) => {
+    schedView = "form";
+    for (const b of menuSelects.splice(0)) b.close();
+    mine.replaceChildren();
+    const form = h("div", "ra-schf");
+    const field = (label: string, ...els: HTMLElement[]) => { const l = h("div", "ra-fld"); l.append(h("span", "", label), ...els); return l; };
+    const nameIn = h("input"); nameIn.type = "text"; nameIn.placeholder = t.schedNamePh; nameIn.value = task?.name ?? "";
+    const promptIn = h("textarea"); promptIn.placeholder = t.schedPromptPh; promptIn.value = task?.prompt ?? "";
+    const s0: Schedule = task?.schedule ?? { type: "daily", time: "09:00" };
+    const typeSel = selectBox(root, { options: [{ value: "once", label: t.schedOnce }, { value: "every", label: t.schedEvery }, { value: "daily", label: t.schedDaily }, { value: "cron", label: t.schedCron }], value: s0.type });
+    menuSelects.push(typeSel);
+    // once
+    const atIn = h("input"); atIn.type = "datetime-local";
+    const at0 = s0.type === "once" ? parseLocalTime(s0.at) : Date.now() + 3600_000;
+    atIn.value = formatLocalTime(Number.isFinite(at0) ? at0 : Date.now() + 3600_000).replace(" ", "T");
+    // every
+    const everyN = h("input"); everyN.type = "number"; everyN.min = "1"; everyN.step = "1";
+    const m0 = s0.type === "every" ? s0.minutes : 60;
+    const unit0 = m0 % 1440 === 0 ? "1440" : m0 % 60 === 0 ? "60" : "1";
+    everyN.value = String(m0 / Number(unit0));
+    const unitSel = selectBox(root, { options: [{ value: "1", label: t.schedMin }, { value: "60", label: t.schedHour }, { value: "1440", label: t.schedDay }], value: unit0 });
+    menuSelects.push(unitSel);
+    const everyRow = h("div", "ra-row"); everyRow.append(everyN, unitSel.el);
+    // daily
+    const timeIn = h("input"); timeIn.type = "time"; timeIn.value = s0.type === "daily" ? s0.time : "09:00";
+    const days = new Set<number>(s0.type === "daily" && s0.days?.length ? s0.days : [0, 1, 2, 3, 4, 5, 6]);
+    const dayRow = h("div", "ra-days");
+    // Monday first.
+    for (const d of [1, 2, 3, 4, 5, 6, 0]) {
+      const db = h("button", days.has(d) ? "on" : "", dayNames[d]); db.type = "button";
+      db.addEventListener("click", () => { if (days.has(d)) { if (days.size > 1) days.delete(d); } else days.add(d); db.classList.toggle("on", days.has(d)); preview(); });
+      dayRow.append(db);
+    }
+    const dailyBox = h("div", "ra-row ra-col2"); dailyBox.append(timeIn, dayRow);
+    // cron
+    const cronIn = h("input"); cronIn.type = "text"; cronIn.placeholder = "0 9 * * 1-5"; cronIn.value = s0.type === "cron" ? s0.cron : "";
+    const cronBox = h("div", "ra-fld"); cronBox.append(cronIn, h("span", "ra-note", t.schedCronHint));
+    const whenBox = h("div", "ra-fld");
+    const note = h("div", "ra-note");
+    const build = (): Schedule => {
+      switch (typeSel.value) {
+        case "once": return { type: "once", at: atIn.value.replace("T", " ") };
+        case "every": return { type: "every", minutes: Math.round(Number(everyN.value) * Number(unitSel.value)) };
+        case "cron": return { type: "cron", cron: cronIn.value.trim() };
+        default: return { type: "daily", time: timeIn.value, ...(days.size < 7 ? { days: [...days].sort((a, b) => a - b) } : {}) };
+      }
+    };
+    const preview = () => {
+      const sc = build();
+      const problem = checkSchedule(sc, schedLimits.minMinutes ?? 5);
+      const nx = problem ? null : nextRun(sc, Date.now());
+      note.textContent = problem ?? (nx ? t.schedNext.replace("{time}", formatLocalTime(nx)) : t.schedNoNext);
+      note.classList.toggle("err", !!problem || !nx);
+      save.disabled = !!problem || !nx || !nameIn.value.trim() || !promptIn.value.trim();
+    };
+    const showType = () => {
+      const v = typeSel.value;
+      whenBox.replaceChildren(typeSel.el, ...(v === "once" ? [atIn] : v === "every" ? [everyRow] : v === "cron" ? [cronBox] : [dailyBox]));
+      preview();
+    };
+    typeSel.el.addEventListener("change", showType);
+    unitSel.el.addEventListener("change", preview);
+    for (const el of [nameIn, promptIn, atIn, everyN, timeIn, cronIn]) el.addEventListener("input", preview);
+    const btns = h("div", "ra-btns");
+    const cancel = h("button", "ra-btn xs ghost", t.cancel); cancel.type = "button";
+    const save = h("button", "ra-btn xs solid", t.schedSave); save.type = "button";
+    cancel.addEventListener("click", () => { for (const b of menuSelects.splice(0)) b.close(); void drawSchedList(mine); });
+    save.addEventListener("click", async () => {
+      try {
+        const fields = { name: nameIn.value, prompt: promptIn.value, schedule: build() };
+        if (task) { const cur = await schedStore!.get(task.id); if (!cur) throw new Error("gone"); await schedStore!.put(changeTask(cur, { ...fields, enabled: true }, schedLimits)); }
+        else {
+          if ((await schedStore!.list()).length >= (schedLimits.maxTasks ?? 20)) throw new Error(`${schedLimits.maxTasks ?? 20} tasks at most`);
+          await schedStore!.put(makeTask({ ...fields, by: "user" }, schedLimits));
+        }
+        for (const b of menuSelects.splice(0)) b.close();
+        await drawSchedList(mine);
+        refreshSched();
+      } catch (err) { note.textContent = (err as Error).message; note.classList.add("err"); }
+    });
+    btns.append(cancel, save);
+    form.append(h("div", "ra-schh", task ? t.schedEdit : t.schedNew), field(t.schedName, nameIn), field(t.schedPrompt, promptIn), field(t.schedWhen, whenBox), note, btns);
+    mine.append(form);
+    showType();
+    queueMicrotask(() => (task ? promptIn : nameIn).focus());
+  };
+  schedBtn.addEventListener("click", () => openSched());
+  refreshSched();
 
   /* --- built-in commands --- */
   type Builtin = { name: string; aliases?: string[]; args?: string; run: (arg: string) => void | Promise<void> };
@@ -3501,6 +3741,8 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   const firstId = agentOpts.id ?? (typeof resumeOpt === "string" ? resumeOpt : resumeOpt === false ? undefined : readLast(project) ?? undefined);
   const starting = givenAgent ? Promise.resolve(givenAgent) : makeAgent(firstId);
   const ready = starting.then((a) => attach(a));
+  // Scheduled tasks start once the first conversation is open.
+  if (scheduler) void ready.then(() => { if (mounted) scheduler.start(); }).catch(() => undefined);
   ready.catch((err) => {
     // No session could be opened (the workspace factory or the agent threw): say so instead of a dead chat.
     addError(`${(err as Error).message}`);
@@ -3547,6 +3789,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
       mounted = false;
       if (histTimer) clearTimeout(histTimer);
       for (const u of unsub) u();
+      for (const u of unmountHooks.splice(0)) { try { u(); } catch { /* keep going */ } }
       ui.cancelAll(true);
       closeMenu();
       document.removeEventListener("click", onDocClick, true);

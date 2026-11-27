@@ -207,7 +207,13 @@ export class Agent {
   private readonly loaded: Promise<void>;
   private createdAt = Date.now();
   /** The session's title, fixed once known (a later compaction must not turn it into the summary's first words). */
-  private title: string | undefined;
+  private fixedTitle: string | undefined;
+
+  /** The conversation's title as the session list shows it (the first thing the user wrote, unless `setTitle` fixed another); undefined before there is one. */
+  get title(): string | undefined { return this.fixedTitle; }
+
+  /** Fixes the conversation's title (a scheduled task's name, say); saved with the session. */
+  setTitle(title: string): void { this.fixedTitle = title.trim() || undefined; }
   private _ended: RunEnd | null = null;
   private persist: boolean;
 
@@ -271,7 +277,7 @@ export class Agent {
     this.createdAt = data.createdAt ?? data.savedAt ?? Date.now();
     this._ended = data.ended ?? null;
     // Titles saved before titleOf skipped summaries and expanded commands are worked out again.
-    this.title = data.title && !isMachineTitle(data.title) ? data.title : undefined;
+    this.fixedTitle = data.title && !isMachineTitle(data.title) ? data.title : undefined;
     if (data.model && !this.opts.model) { this.opts.model = data.model; this.catalogue = null; }
   }
 
@@ -401,8 +407,8 @@ export class Agent {
       savedAt: Date.now(),
       ...(this._ended ? { ended: this._ended } : {}),
     };
-    if (!this.title) { const tt = titleOf(data); if (tt !== UNTITLED) this.title = tt; }
-    data.title = this.title ?? UNTITLED;
+    if (!this.fixedTitle) { const tt = titleOf(data); if (tt !== UNTITLED) this.fixedTitle = tt; }
+    data.title = this.fixedTitle ?? UNTITLED;
     return data;
   }
 
@@ -410,7 +416,7 @@ export class Agent {
   reset(): void {
     if (this.current) throw new Error("cannot reset while a run is active; abort() first");
     this.history = [];
-    this.title = undefined;
+    this.fixedTitle = undefined;
     this._ended = null;
     this.committed = 0;
     this.droppedTurns = 0;

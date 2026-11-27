@@ -31,6 +31,7 @@
 - **Attachments** — paperclip, drag and drop, or paste. Files are saved under `/uploads/` in the conversation's directory and named in the message; pictures also go to the model as images — unless the model is known to be text-only: then they stay files and the user is told the model cannot see them. A video (25 MB at most) goes to the model as a video unless the model is known not to take one. Without a directory, a text file or a PDF's text goes into the message itself. 20 MB per file.
 - **Files** — the header's *Files* button opens the directory: a tree, an editor (⌘S, word wrap, Markdown preview), picture and PDF previews, upload, new file, download (folders as zip). File paths in replies open there. Live: changes by the agent show at once.
 - **Skills** — the *Skills* button lists the skills (with a count), uploads zips, removes the user's own.
+- **Scheduled tasks** (`schedule: true`) — the *Scheduled* button: the tasks, each with its schedule, next and last run; add, edit, pause, run now, delete, open its conversation. The agent can add, change and remove them itself. See [Scheduled tasks](#scheduled-tasks).
 - **Chats** — the conversation list (the open one first), new chat, delete. Conversations keep running when you switch away (up to three in the background).
 - **Settings** — the gear: model (with context and output limits, and which models see pictures), thinking level when the model has one, max turns, max output, tool permissions; and a *Context* tab for compaction — summarise older turns or only trim, how many tokens left starts it, how much of the newest stays word for word (each "Default" or a number, with what that comes to for the chosen model). Kept per app in the browser and applied to every conversation; only what differs from the app's defaults is kept, and a saved model the catalogue no longer lists is dropped (the default applies again).
 - **Reply actions** — hover a reply: copy its answer, *answer again* (rewinds to its question, with the same restore choices, and sends it again), delete the question and its answer; on the right what the reply cost (its `runUsage`, in the model's `price.currency`), the tokens and calls in its tooltip.
@@ -92,6 +93,7 @@ Typing `/` lists the built-in commands, then the directory's prompt templates an
 | `settings` | on | The settings gear. |
 | `attachments` | on | Paperclip, drop and paste. |
 | `webSearch` | shown when the provider has web tools | The globe beside the paperclip: turns the platform's web search and page reading on and off (`webTools`), kept per app. Hidden when `webTools` is a function of yours; `false` hides it. |
+| `schedule` | off | Scheduled tasks: `true`, or `{ minMinutes, maxTasks, store, tools }`. See [Scheduled tasks](#scheduled-tasks). |
 | `fileDialog` | the page's platform dialog | How the paperclip, the skills upload and the files panel pick files, and how downloads are saved: `{ openFiles({accept, multiple}) → File[], saveFile(blob, name) }`. Without it the chat uses `puter.ui.openFiles` / `saveFile` when the page has the RunApps file dialog (the user's files or this device), else the browser's chooser and downloads; `false` always uses the browser's. |
 | `uploadsDir` | `/uploads` | Where attachments are saved (with a workspace and file tools; with `fileTools: false` a text file goes into the message itself, so the model can read it). |
 | `showUsage` | on | The context ring in the header and its panel (context use, spending, *Compact now*). |
@@ -246,6 +248,24 @@ remove();                          // take it out again
 ```
 
 The user can remove it with its ×; sending takes it, and a message may be only context. The model gets one text part per item after the typed words, `[context] <label>` on the first line and `text` below; the user's bubble shows the chip, not the text. Rewinding to the message puts the items back into the composer. Mark page content as untrusted in `text` yourself when it is.
+
+## Scheduled tasks
+
+`schedule: true` gives the chat scheduled tasks: a prompt the agent runs on its own at set times.
+
+```js
+renderChat(el, { client, workspace, schedule: true });            // defaults
+renderChat(el, { client, workspace, schedule: { minMinutes: 15, maxTasks: 10 } });
+```
+
+- **When**: once (a date and time), every N minutes / hours / days, daily at a time on chosen weekdays, or a five-field cron expression — all in the user's local time.
+- **Who sets them up**: the user, in the *Scheduled* panel (header), and the agent, through four tools it gets — `schedule_list`, `schedule_add`, `schedule_update`, `schedule_remove` — which run without asking (the user sees every task in the panel, marked *by AI*). "Every weekday at 9, summarise the news" in the chat is enough. `tools: false` keeps the agent out of it.
+- **When they run**: only while the app is open in a browser — there is no server behind them. A task that is due waits until the chat is idle: nothing running in any conversation, no question open, and the user not typing in the composer. A run missed while the page was closed happens once when it is next opened (not once per missed time); a one-off then turns itself off. With the app open in several tabs, one of them runs it (a Web Lock per task).
+- **Where they run**: each task has a conversation of its own, titled "⏰ <task name>", which every run adds to; it runs in the background (a notice when it starts and ends) and *Open its conversation* goes there. The message the agent gets starts with the task's name and time and says the user may not be watching; questions it asks (and permission questions) wait until the user opens that conversation. Without a conversation list (`sessions: false`, or your own `agent`) runs go into the one conversation.
+- **Limits**: `minMinutes` (default 5) is the shortest repeat, so a task cannot spend the user's balance every minute; `maxTasks` (default 20).
+- **Storage**: localStorage, per app (`__runapps_agent_chat:<app>:schedules`); `store` takes your own (`ScheduleStore`: `list`, `get`, `put`, `delete`, optional `subscribe`).
+
+Without the chat UI, the same parts are exported: `scheduleTools(store, limits)` for an agent's tools, `new Scheduler({ store, run, idle, lockPrefix })` to fire due tasks (`start()`, `stop()`, `runNow(id)`), `localSchedules(key)` / `memorySchedules()`, and `nextRun`, `describeSchedule`, `parseCron` for the times.
 
 ## One conversation: `sessions: false`
 

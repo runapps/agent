@@ -37,6 +37,7 @@ export { planCut, serializeConversation, splitForSummary, summaryOf, summaryMess
 export { parseCommandArgs, substituteArgs, listTemplates, expandSlash, type PromptTemplate } from "./templates.js";
 export { applyEdits, normalizeForFuzzyMatch, type TextEdit } from "./edit.js";
 export { defineTool, normalizeResult } from "./tool.js";
+export { Scheduler, scheduleTools, localSchedules, memorySchedules, makeTask, changeTask, nextRun, checkSchedule, describeSchedule, parseCron, parseLocalTime, formatLocalTime, type Schedule, type ScheduledTask, type ScheduleStore, type ScheduleLimits, type ScheduleRunStatus, type SchedulerOptions } from "./schedule.js";
 export { domUI, nullUI, askUserTool } from "./dialogs.js";
 export { configurePdf, extractPdfText, formatPdfText, isPdf, type PdfLib } from "./pdf.js";
 export { fileTools, type FileToolsOptions } from "./file-tools.js";
