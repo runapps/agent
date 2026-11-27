@@ -106,9 +106,46 @@ export async function modalInput(root: HTMLElement, title: string, opts: { ok: s
   return ok ? field.value.trim() || null : null;
 }
 
-/** Hands the browser a file to save. */
+/**
+ * A file dialog the chat uses instead of the browser's own chooser and
+ * downloads: on RunApps, the platform's dialog (the user's files or this
+ * device). Set by `renderChat({ fileDialog })`; otherwise the page's
+ * `puter.ui.openFiles` / `saveFile` when the RunApps shim is loaded.
+ */
+export interface FileDialog {
+  /** Files to open; [] when cancelled. */
+  openFiles(opts: { accept?: string; multiple?: boolean }): Promise<File[]>;
+  /** Save a file (the dialog may download it); resolves null when cancelled. */
+  saveFile(blob: Blob, name: string): Promise<unknown>;
+}
+let fileDialogOpt: FileDialog | false | undefined;
+/** Used by renderChat: the host's dialog, `false` for the browser's own, undefined to detect the platform's. */
+export function setFileDialog(d: FileDialog | false | undefined): void { fileDialogOpt = d; }
+function fileDialog(): FileDialog | undefined {
+  if (fileDialogOpt === false) return undefined;
+  if (fileDialogOpt) return fileDialogOpt;
+  const ui = (globalThis as { puter?: { ui?: Partial<FileDialog> } }).puter?.ui;
+  return typeof ui?.openFiles === "function" && typeof ui?.saveFile === "function" ? (ui as FileDialog) : undefined;
+}
+/**
+ * Asks for files the way `input` would (its accept and multiple), through
+ * the file dialog when there is one, else by clicking the input (whose
+ * change handler takes over). `onFiles` hears the dialog's choice.
+ */
+export function chooseFiles(input: HTMLInputElement, onFiles: (files: File[]) => void): void {
+  const d = fileDialog();
+  if (!d) { input.click(); return; }
+  d.openFiles({ accept: input.accept || undefined, multiple: input.multiple }).then((files) => { if (files?.length) onFiles(files); }, () => input.click());
+}
+
+/** Hands the user a file to save: the file dialog when there is one, else a download. */
 export function downloadBlob(name: string, data: string | Uint8Array, type?: string): void {
   const blob = new Blob([data as BlobPart], { type: type || "application/octet-stream" });
+  const d = fileDialog();
+  if (d) { void d.saveFile(blob, name).catch(() => plainDownload(blob, name)); return; }
+  plainDownload(blob, name);
+}
+function plainDownload(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
   const a = h("a"); a.href = url; a.download = name;
   document.body.append(a); a.click(); a.remove();

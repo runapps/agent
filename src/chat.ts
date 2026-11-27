@@ -15,7 +15,7 @@
 import type { ContextOverflow, OverflowCause } from "./provider.js";
 import { escapeHTML } from "./markdown.js";
 import { VirtualList, type VRow } from "./vlist.js";
-import { downloadBlob, h, I, modal, modalConfirm, renderMD } from "./dom.js";
+import { chooseFiles, downloadBlob, h, I, modal, modalConfirm, renderMD, setFileDialog, type FileDialog } from "./dom.js";
 import { selectBox, SELECT_CSS, type SelectBox } from "./select.js";
 import { DEFAULT_COMPACTION, resolveSettings } from "./compaction.js";
 import { filesPanel, freePath } from "./files-panel.js";
@@ -114,6 +114,16 @@ export interface ChatOptions extends Omit<AgentOptions, "workspace"> {
    * text files go inline. `false` turns the feature off.
    */
   attachments?: boolean;
+  /**
+   * The dialog for picking files (attach, upload, skill zips) and saving
+   * them (downloads from the Files panel, the transcript). Default: the
+   * RunApps platform's dialog when the page has it (`puter.ui.openFiles` /
+   * `saveFile`, from the shim), which offers the user's files and this
+   * device; else the browser's own chooser and downloads. An app that
+   * loads the shim on first use passes its own; `false` keeps the
+   * browser's.
+   */
+  fileDialog?: FileDialog | false;
   /** Where attached files are saved in the directory (default `/uploads`). */
   uploadsDir?: string;
   /**
@@ -1204,8 +1214,9 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   injectStyles();
   const lang = pickLocale(opts.locale);
   const t = STRINGS[lang];
-  const { toolSettings, client: clientOpt, provider: providerOpt, agent: givenAgent, workspace: wsOpt, resume: resumeOpt, palette: paletteOpt, vars: varsOpt, className, debug: debugOpt, settings: _settingsOpt, skillsMenu, title, placeholder, emptyState, suggestions, sessions, locale: _l, theme, showUsage, attachments: attachOpt, uploadsDir: uploadsOpt, onOpenFile, onLink, onSession, files: filesOpt, headerActions, headerEnd, settingsTabs, composerTop, composerActions, permissionsSetting, rewindState, nextPrompt, webSearch: webSearchOpt, ...agentOpts } = opts;
+  const { toolSettings, client: clientOpt, provider: providerOpt, agent: givenAgent, workspace: wsOpt, resume: resumeOpt, palette: paletteOpt, vars: varsOpt, className, debug: debugOpt, settings: _settingsOpt, skillsMenu, title, placeholder, emptyState, suggestions, sessions, locale: _l, theme, showUsage, attachments: attachOpt, fileDialog: fileDialogOpt, uploadsDir: uploadsOpt, onOpenFile, onLink, onSession, files: filesOpt, headerActions, headerEnd, settingsTabs, composerTop, composerActions, permissionsSetting, rewindState, nextPrompt, webSearch: webSearchOpt, ...agentOpts } = opts;
   const uploadsDir = "/" + (uploadsOpt ?? "/uploads").replace(/^\/+|\/+$/g, "");
+  setFileDialog(fileDialogOpt);
   const provider: ModelProvider | null = providerOpt ? toProvider(providerOpt) : clientOpt ? toProvider(clientOpt) : givenAgent?.provider ?? null;
   const project = provider?.name ?? agentOpts.appName ?? "app";
 
@@ -2390,7 +2401,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     renderFiles();
     ta.focus();
   };
-  attachBtn.addEventListener("click", () => fileInput.click());
+  attachBtn.addEventListener("click", () => chooseFiles(fileInput, (picked) => void addFiles(picked)));
   fileInput.addEventListener("change", () => { void addFiles(fileInput.files); fileInput.value = ""; });
   ta.addEventListener("paste", (e) => {
     const items = Array.from(e.clipboardData?.files ?? []);
@@ -2871,7 +2882,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     if (menu !== mine) return;
     const head = h("div", "ra-skh");
     const up = h("button", "ra-btn xs solid"); up.type = "button"; up.innerHTML = I.upload(13) + `<span>${escapeHTML(t.uploadZip)}</span>`;
-    up.addEventListener("click", () => skillInput.click());
+    up.addEventListener("click", () => chooseFiles(skillInput, (picked) => void installZips(picked)));
     if (!ws.userSkillsDir) up.style.display = "none";
     head.append(h("span", "", skills.length ? `${t.skills} · ${skills.length}` : t.skills), up);
     mine.append(head);

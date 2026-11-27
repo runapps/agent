@@ -91,6 +91,7 @@ Typing `/` lists the built-in commands, then the directory's prompt templates an
 | `settings` | on | The settings gear. |
 | `attachments` | on | Paperclip, drop and paste. |
 | `webSearch` | shown when the provider has web tools | The globe beside the paperclip: turns the platform's web search and page reading on and off (`webTools`), kept per app. Hidden when `webTools` is a function of yours; `false` hides it. |
+| `fileDialog` | the page's platform dialog | How the paperclip, the skills upload and the files panel pick files, and how downloads are saved: `{ openFiles({accept, multiple}) → File[], saveFile(blob, name) }`. Without it the chat uses `puter.ui.openFiles` / `saveFile` when the page has the RunApps file dialog (the user's files or this device), else the browser's chooser and downloads; `false` always uses the browser's. |
 | `uploadsDir` | `/uploads` | Where attachments are saved (with a workspace and file tools; with `fileTools: false` a text file goes into the message itself, so the model can read it). |
 | `showUsage` | on | The context ring in the header and its panel (context use, spending, *Compact now*). |
 | `locale` | the document's | `"en"` or `"zh"`. |

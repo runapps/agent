@@ -5,7 +5,7 @@
 // panel beside the transcript.
 
 import { buildZip, type Workspace, type FileStat } from "./index.js";
-import { h, I, modalConfirm, modalInput, downloadBlob, renderMD } from "./dom.js";
+import { h, I, modalConfirm, modalInput, downloadBlob, chooseFiles, renderMD } from "./dom.js";
 
 export interface FilesStrings {
   files: string; upload: string; newFile: string; refresh: string; close: string; save: string; download: string; delete: string; cancel: string; ok: string;
@@ -104,7 +104,7 @@ export function filesPanel(opts: FilesPanelOptions): FilesPanel {
   const title = h("span", "ra-fpt", t.files);
   const ibtn = (icon: string, label: string, onClick: () => void) => { const b = h("button", "ra-ib"); b.type = "button"; b.innerHTML = icon; b.title = label; b.setAttribute("aria-label", label); b.addEventListener("click", onClick); return b; };
   const fileInput = h("input"); fileInput.type = "file"; fileInput.multiple = true; fileInput.style.display = "none";
-  const uploadBtn = ibtn(I.upload(), t.upload, () => fileInput.click());
+  const uploadBtn = ibtn(I.upload(), t.upload, () => chooseFiles(fileInput, (picked) => void upload(picked)));
   const zipBtn = ibtn(I.download(), t.downloadZip, () => void downloadFolder("/"));
   const newBtn = ibtn(I.filePlus(14), t.newFile, () => void newFile());
   const refreshBtn = ibtn(I.refresh(), t.refresh, () => void refresh());
