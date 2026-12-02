@@ -4,7 +4,7 @@
 // (a folder as the directory, storage on disk, terminal dialogs) are
 // `@runappsai/agent/node`.
 
-export { Agent, type PromptContent } from "./agent.js";
+export { Agent, type ChatAgent, type PromptContent } from "./agent.js";
 export { openAIProvider, runappsProvider, toProvider, ProviderError, ContextOverflowError, isContextOverflow, sseData, modelAccepts, type ContextOverflow, type OverflowCause, type ModelProvider, type ModelInfo, type ModelPrice, type InputKind, type OpenAIProviderOptions, type RunAppsClientLike, type PlatformTools } from "./provider.js";
 export { webTools, WEB_TOOL_NAMES } from "./web-tools.js";
 export type { ChatMessage, ContentPart, ChatTool, ChatToolCall, ChatCompletionParams, ChatCompletionChunk, ChatCompletion, Usage } from "./llm.js";
@@ -56,6 +56,7 @@ export type {
   AgentFS,
   AgentOptions,
   AgentUI,
+  FormField,
   AgentUsage,
   FileStat,
   JSONSchema,

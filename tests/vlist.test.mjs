@@ -78,3 +78,20 @@ test("a removed row leaves the others in place and in order", () => {
   assert.deepEqual(shown(win), [rows[0], rows[2], rows[3], rows[4]].map((r) => r.el));
   assert.deepEqual(log.map((e) => e.kid.children[0]), [rows[1].el]);
 });
+
+test("scrollToIndex puts a row at the top and keeps it there while the rows above are measured", () => {
+  // Rows are estimated at 100 until shown; the real ones are 300.
+  const { list, rows, scroller, win } = setup(Array(20).fill(300));
+  for (const r of rows) { if (!r.el) r.height = 100; }
+  list.scrollToIndex(10);
+  assert.equal(list.follow, false, "it no longer follows the end");
+  assert.ok(shown(win).includes(rows[10].el), "the row is in the window");
+  // Its top edge is where the view starts: the heights before it, as now measured or estimated.
+  const before = rows.slice(0, 10).reduce((y, r) => y + (r.height ?? 100), 0);
+  assert.equal(scroller.scrollTop, before);
+  // Out of range: nothing moves.
+  const at = scroller.scrollTop;
+  list.scrollToIndex(99);
+  list.scrollToIndex(-1);
+  assert.equal(scroller.scrollTop, at);
+});

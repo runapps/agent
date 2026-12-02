@@ -1473,3 +1473,29 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 function round(n: number): number {
   return Math.round(n * 1e6) / 1e6;
 }
+
+/**
+ * What the chat UI (`renderChat`) needs of an agent. `Agent` is one; a host
+ * may give `renderChat` its own object with these members instead — say one
+ * whose loop runs on a server, with `prompt` a request and the events relayed
+ * from a stream. Such an agent keeps three promises the UI relies on:
+ * - the objects in `messages` are stable: the message a `run_start` or
+ *   `steered` event carried is the very object later found in `messages`;
+ * - `busy` is true from `run_start` until after `run_end`;
+ * - `rewind`, and `remove` / `clear` when it has them, emit `rewind` (or
+ *   `history`) so the transcript is drawn again.
+ * The members in the second group belong to features a host can switch off
+ * (`queue`, `replyActions`, `clearButton`, `commands`, `debug` in ChatOptions);
+ * an agent without one of them must have its feature off.
+ */
+export type ChatAgent =
+  Pick<Agent, "id" | "provider" | "workspace" | "tools" | "messages" | "usage" | "lastEnd" | "busy" | "model" | "settings" | "title"
+    | "on" | "ready" | "configure" | "prompt" | "abort" | "rewind" | "continue" | "compact" | "context" | "limits" | "modelInfo" | "accepts" | "compactionFor">
+  & Partial<Pick<Agent, "queued" | "steer" | "followUp" | "dequeue" | "remove" | "clear" | "summarize" | "seed" | "setTitle" | "systemPrompt">>
+  & {
+    /** There are messages older than the first of `messages` that `loadOlder` can bring in. */
+    readonly hasOlder?: boolean;
+    /** Puts older messages before the ones in `messages`, then emits `history` (`reason: "older"`). */
+    loadOlder?(): Promise<void>;
+  };
+

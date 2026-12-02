@@ -108,7 +108,8 @@ export function domUI(): AgentUI {
           button(zh ? "取消" : "Cancel", false, false, () => done(null)),
           button(zh ? "确定" : "OK", true, false, () => {
             const picked = inputs.filter((i) => i.checked).map((i) => (i.value === "__other__" ? (other?.value.trim() || "") : i.value)).filter(Boolean);
-            if (!picked.length) return;
+            const min = opts.multi ? opts.min ?? 1 : 1, max = opts.multi ? opts.max : undefined;
+            if (picked.length < min || (max !== undefined && picked.length > max)) return;
             done(picked);
           }),
         );
@@ -137,6 +138,43 @@ export function domUI(): AgentUI {
         queueMicrotask(() => field.focus());
       }, opts.signal, null);
       return typeof v === "string" ? v : null;
+    },
+
+    async form(title, fields, opts = {}) {
+      const zh = isZh();
+      const v = await openDialog((d, done) => {
+        d.append(el("div", "font-weight:600;font-size:15px;margin-bottom:6px", title));
+        if (opts.message) d.append(el("div", "white-space:pre-wrap;opacity:.8;font-size:13px;margin-bottom:10px", opts.message));
+        const inputs = fields.map((f) => {
+          const label = el("label", "display:block;font-size:13px;margin:8px 0");
+          label.append(el("div", "opacity:.8;margin-bottom:4px", (f.label ?? f.name) + (f.required ? " *" : "")));
+          const input = el("input", "font:inherit;padding:8px 10px;border:1px solid rgba(127,127,127,.35);border-radius:8px;background:transparent;color:inherit;width:100%;box-sizing:border-box");
+          input.type = f.type === "number" ? "number" : "text";
+          if (f.type === "number") input.step = "any";
+          if (f.placeholder) input.placeholder = f.placeholder;
+          if (f.initial !== undefined) input.value = String(f.initial);
+          label.append(input);
+          d.append(label);
+          return { f, input };
+        });
+        const submit = () => {
+          const out: Record<string, string | number> = {};
+          for (const { f, input } of inputs) {
+            const raw = input.value.trim();
+            if ((!raw && f.required) || (raw && f.type === "number" && !Number.isFinite(Number(raw)))) { input.focus(); return; }
+            if (raw) out[f.name] = f.type === "number" ? Number(raw) : raw;
+          }
+          done(out);
+        };
+        const row = el("div", "display:flex;justify-content:flex-end;gap:8px;margin-top:12px");
+        row.append(
+          button(zh ? "取消" : "Cancel", false, false, () => done(null)),
+          button(opts.ok ?? (zh ? "确定" : "OK"), true, false, submit),
+        );
+        d.append(row);
+        queueMicrotask(() => inputs[0]?.input.focus());
+      }, opts.signal, null);
+      return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, string | number>) : null;
     },
 
     notify(message, level = "info") {

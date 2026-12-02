@@ -115,6 +115,12 @@ Typing `/` lists the built-in commands, then the directory's prompt templates an
 | `permissionsSetting` | on | *Always allow (this app)* on permission questions and the *Tool permissions* choice in the settings; `false` for an app that decides when to ask itself. Not shown when `permissions` is a function or `agent` is given. |
 | `rewindState` | | `{ label, take(), restore(value) }`: your app's own state (an editor's text, a form) snapshotted as each message is sent; rewinding offers `label` as a checkbox and calls `restore` with that snapshot. Needs a workspace. |
 | `onSession(agent)` | | Called with each conversation's agent as it opens. |
+| `headerStart` | | Elements of your own before the header's title (a button that opens your list of conversations). |
+| `queue` | on | Steering and queueing while a run is going. `false`: the composer offers only *Stop* then, Enter sends nothing and what is typed stays in the box — for an agent that takes one message at a time. |
+| `replyActions` | all on | `{ rewind, retry, delete }`: the actions under a message, each off when `false` — *Rewind* on a user message, *Answer again* and *Delete* under a reply. |
+| `clearButton` | on | The header's *Clear* button of a one-conversation chat; `false` when your app clears or deletes conversations itself. |
+| `commands` | all that apply | The built-in slash commands to keep, by name: `["help", "compact", "model", "context", "export"]`. |
+| `uploadImage(file)` | | Uploads an attached picture and returns its address; the message then carries the address instead of the picture as a data URL. A site-relative address (`/uploads/a.png`) is shown in the conversation like any other. |
 
 ## The empty conversation: a greeting and starter prompts
 
@@ -168,6 +174,7 @@ await chat.deleteSession(id);
 await chat.clear();            // start the open conversation over (the Clear button)
 await chat.refresh();          // re-read skills and templates for the / menu
 chat.setDebug(true);
+chat.setTitle("Daily report");  // the header's title
 chat.setAppearance({ theme: "dark", palette: "slate" });
 chat.ui;                       // the inline dialogs — your own tools can use them
 chat.unmount();                // remove it; agents the chat made are stopped
@@ -295,6 +302,48 @@ renderChat(el, { agent });
 ```
 
 The chat shows that agent; it does not make new ones (no conversation list or *New chat*; *Clear* starts it over).
+
+### An agent that is not an `Agent`
+
+`agent` only has to be a `ChatAgent`: the members of `Agent` the chat uses. So the conversation can live somewhere
+else — a loop that runs on your server, with the browser sending messages and receiving a stream:
+
+```ts
+import type { ChatAgent } from "@runappsai/agent";
+
+class RemoteAgent implements ChatAgent {
+  // state the chat reads
+  id; provider; workspace = null; tools; messages; usage; lastEnd; busy; model; settings; title;
+  // what it calls
+  on(name, handler) {…}       // run_start, text_delta, reasoning_delta, tool_start, tool_end, message_end, run_end, …
+  ready() {…}                 // resolves once `messages` holds the conversation
+  prompt(content) {…}         // send to the server; emit the events as its stream arrives; resolve at the end
+  abort() {…}  rewind(index) {…}  continue() {…}  compact() {…}
+  context() {…}  limits() {…}  modelInfo() {…}  accepts(kind) {…}  compactionFor(window) {…}  configure(patch) {…}
+}
+renderChat(el, { agent: new RemoteAgent(…), queue: false, replyActions: { delete: false }, clearButton: false });
+```
+
+What the chat relies on:
+
+- **Messages keep their identity.** The message a `run_start` event carried is the very object later found in `messages`
+  (rewinding looks it up there).
+- **`busy`** is true from `run_start` until after `run_end`.
+- **`tools`** is only read for each tool's `display` (label, icon, `tone`, `hidden`); nothing is executed.
+- **Features it has no members for are switched off**: `queue: false` without `steer` / `followUp` / `dequeue`,
+  `replyActions.delete: false` without `remove`, `clearButton: false` (and no `/new` in `commands`) without `clear`.
+- **Dialogs**: the host's agent asks through its own `ui`; pass it `chat.ui` to ask in the cards above the composer.
+  Besides `confirm`, `select` (now with `min` / `max` for several choices) and `input`, the built-in UIs have
+  `form(title, fields)` for several fields at once.
+
+Two things exist for an agent whose messages change outside its own runs:
+
+- `hasOlder` / `loadOlder()`: when `hasOlder` is true the conversation starts with a *Load earlier messages* row;
+  `loadOlder()` puts older messages in front and emits `history`.
+- the `history` event, `{ reason: "older" | "newer" | "replace" }`: the transcript is drawn again from `messages` —
+  staying on what it showed (`older`), following the end if it was there (`newer`), or from its end (`replace`).
+
+A `compaction` event may carry `summaryText` when the summary is not the first message (the older messages are kept).
 
 ## Theming
 

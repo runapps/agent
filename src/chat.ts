@@ -24,7 +24,7 @@ import { debugPanel } from "./debug-panel.js";
 import { CHAT_PALETTES, tokenCSS, tokenProp, type ChatPalette, type ChatVars } from "./chat-theme.js";
 // The core comes in through its entry, so a CommonJS build of the UI requires the core package instead of bundling a copy.
 import { Agent, toProvider, titleOf, UNTITLED, summaryOf, listTemplates, extractPdfText, formatPdfText, isPdf, modelAccepts } from "./index.js";
-import type { ModelProvider, ModelInfo, RunAppsClientLike, ChatMessage, ContentPart, Workspace, AgentOptions, AgentUI, RunEnd, RunResult, SelectOption, SessionSummary, Skill, Tool, ToolStatus, ToolDisplay } from "./index.js";
+import type { ChatAgent, FormField, ModelProvider, ModelInfo, RunAppsClientLike, ChatMessage, ContentPart, Workspace, AgentOptions, AgentUI, RunEnd, RunResult, SelectOption, SessionSummary, Skill, Tool, ToolStatus, ToolDisplay } from "./index.js";
 
 export interface ChatOptions extends Omit<AgentOptions, "workspace"> {
   /**
@@ -42,7 +42,7 @@ export interface ChatOptions extends Omit<AgentOptions, "workspace"> {
    */
   workspace?: Workspace | null | ((sessionId: string) => Workspace | Promise<Workspace>);
   /** An agent the host made itself; its own `ui` answers questions, and the session menu is off. */
-  agent?: Agent;
+  agent?: ChatAgent;
   /**
    * Which session to open: `true` (default) continues the one this app
    * last had open in this browser (a new chat when there is none), a
@@ -211,7 +211,32 @@ export interface ChatOptions extends Omit<AgentOptions, "workspace"> {
    */
   composerActions?: Array<HTMLElement | ComposerAction>;
   /** Called with each session's agent as the chat opens it (the first one, a new chat, a resumed one). */
-  onSession?: (agent: Agent) => void;
+  onSession?: (agent: ChatAgent) => void;
+  /**
+   * Steering and queueing while a run is going (default on). `false`: the
+   * composer offers only Stop then, Enter sends nothing and what is typed
+   * stays in the box — for an agent that takes one message at a time.
+   */
+  queue?: boolean;
+  /**
+   * The actions under a message, each on unless `false`: `rewind` (a user
+   * message: back to it, its text in the composer), `retry` ("Answer again"
+   * under a reply) and `delete` (remove the turn, which needs the agent's `remove`).
+   */
+  replyActions?: { rewind?: boolean; retry?: boolean; delete?: boolean };
+  /** Elements of your own at the start of the header, before the title (a button that opens the host's list of conversations). */
+  headerStart?: HTMLElement[];
+  /** The header's Clear button of a one-chat chat (default on); `false` when the host clears or deletes conversations itself. */
+  clearButton?: boolean;
+  /** The built-in slash commands to keep, by name ("help", "compact", "model", "context", "export", …). Default: all that apply. */
+  commands?: string[];
+  /**
+   * Uploads an attached image and returns its address: the message then
+   * carries that address instead of the image's bytes as a data URL (small
+   * messages; the host's server reads the image from where it was put).
+   * A rejection drops the image and tells the user why.
+   */
+  uploadImage?: (file: File) => Promise<string>;
 }
 
 /** A setting of the host's in the gear's panel. */
@@ -249,7 +274,7 @@ export interface ComposerAction {
 
 export interface ChatHandle {
   /** The current session's agent (set once `ready` resolves when the workspace is made per session). */
-  readonly agent: Agent;
+  readonly agent: ChatAgent;
   /** Resolves once the first session is open and drawn. */
   readonly ready: Promise<void>;
   readonly element: HTMLElement;
@@ -261,9 +286,9 @@ export interface ChatHandle {
   /** Puts `text` into the composer at the cursor (spaced from what is around it), keeping what was typed. */
   insertText(text: string): void;
   /** Starts a fresh conversation (a new agent with the same options). */
-  newSession(): Promise<Agent>;
+  newSession(): Promise<ChatAgent>;
   /** Continues a saved session of the workspace. */
-  resume(id: string): Promise<Agent>;
+  resume(id: string): Promise<ChatAgent>;
   /** Deletes a saved session (and the directory made for it); the current one is replaced by a new chat. */
   deleteSession(id: string): Promise<void>;
   /**
@@ -284,6 +309,8 @@ export interface ChatHandle {
   setDebug(on: boolean): void;
   /** Changes a `composerActions` button by its id: label, icon, title, hidden, disabled, onClick. */
   updateComposerAction(id: string, patch: Partial<Omit<ComposerAction, "id">>): void;
+  /** Changes the header's title while mounted (a conversation the host names once it knows what it is about). */
+  setTitle(title: string): void;
   /** Changes the look while mounted: light/dark, palette, token overrides (each left out stays). */
   setAppearance(opts: { theme?: "auto" | "light" | "dark"; palette?: keyof typeof CHAT_PALETTES | ChatPalette; vars?: ChatVars | { light?: ChatVars; dark?: ChatVars } }): void;
   /** Removes the chat; an agent the chat made is stopped (a host's `agent` is left running). */
@@ -315,6 +342,7 @@ const STRINGS = {
     sTabModel: "Model", sTabContext: "Context", sCompact: "When the context is nearly full", sCompactSummary: "Summarise older turns (one extra model call)", sCompactTrim: "Only trim: drop old tool results, then the oldest turns", sCompactAt: "Start when fewer tokens than this are left", sKeepRecent: "Keep this many of the newest tokens word for word", sDefaultN: "Default ({n})", sCompactNote: "{model}: starts with {at} tokens left and keeps about {keep} word for word (capped at 20% / 40% of its {window} window)", sCompactNoteTrim: "{model}: trims with fewer than {at} tokens left (capped at 20% of its {window} window)", autoTrim: "Auto-trim", debug: "Debug", dCalls: "Calls", dRequests: "Requests", dEvents: "Events", dContext: "Context", dTools: "Tools", dClear: "Clear the record", dFilter: "Filter by type",
     dNoCalls: "No tool calls yet.", dNoRequests: "No model requests yet. Each call to the model is listed here with what was sent and what came back.", dNoEvents: "No events yet.",
     dSystem: "System prompt", dMessages: "Messages sent to the model", dPayload: "Request", dResponse: "Response", dRun: "Run", dTurn: "Turn {n}", sent: "sent", justNow: "Just now", minutesAgo: "{n} min ago", hoursAgo: "{n} h ago", context: "context", copy: "Copy", copied: "Copied", rewind: "Rewind to here", rewindTitle: "Rewind to this message", regen: "Answer again", regenTitle: "Answer this question again", regenMsg: "This answer and what follows are dropped and the question is sent again.", delTurn: "Delete", delTurnTitle: "Delete this question and its answer?", delTurnMsg: "They are removed from the conversation; files stay as they are.", replyCost: "Cost: {cost}", replyUsage: "{in} in · {out} out · {calls} calls",
+    older: "Load earlier messages", olderBusy: "Wait for the reply to finish, then load earlier messages.",
     rewindMsg: "The conversation after it is dropped and the message goes back into the composer.", rewindFiles: "Also restore the directory's files to that moment", rewindGone: "This message is no longer in the conversation.", rewindSnapshot: "{n} files ({size}) as they were at {time}", rewindPartial: "Files over 2 MB were not in the snapshot and stay as they are.", rewindGoneFile: "{path} is no longer in the directory.",
     running: "running", waitingAnswer: "waiting for your answer", finished: "finished", bgLimit: "{n} conversations are already running in the background; stop one before switching away from this one.",
     settings: "Settings", sVision: "sees pictures", sVisionYes: "sees pictures", sVisionNo: "text only", noVision: "{model} cannot see pictures: they are saved as files, but the model will not see what is in them.", sEffort: "Thinking", sEffortDefault: "Model default", sEffortNone: "this model does not expose a thinking level", sModel: "Model", sDefault: "Platform default", sMaxTurns: "Max turns per run", sMaxTokens: "Max output per reply", sPrice: "Price", sPriceLine: "input {in} · output {out} per M tokens", sPerCall: "{amount} per call", sAuto: "Model's maximum", sCustomN: "Set a number", filter: "Filter…", sPerms: "Tool permissions", sAsk: "Ask before destructive tools", sAutoPerm: "Allow everything", sCustom: "Decided by the app",
@@ -331,7 +359,7 @@ const STRINGS = {
     worked: "Worked for {t}", workedNoTime: "Work", sec: "{s}s", minSec: "{m}m {s}s", hourMin: "{h}h {m}m",
     command: "Command", user: "User", compacting: "Compacting the context…", nothingToCompact: "Nothing to compact yet", busyCmd: "Wait for the current task to finish, or stop it, first", nothingToExport: "Nothing to export yet", nothingToContinue: "Nothing to continue",
     unknownModel: "No model named \"{name}\"", modelSet: "Model: {name}", effortSet: "Thinking: {name}", effortLevels: "Thinking levels of {model}: {levels}", unknownEffort: "\"{name}\" is not a thinking level of {model} ({levels})", debugOff: "Debug mode is off",
-    cmdsTitle: "Commands", cmdsMore: "Templates (/name) and skills (/skill:name) are listed as you type.", autoCompact: "Auto-compaction", autoCompactAt: "when less than {n} tokens are left", directory: "Directory", messagesLabel: "Messages",
+    cmdsTitle: "Commands", cmdsMore: "Templates (/name) and skills (/skill:name) are listed as you type.", autoCompact: "Auto-compaction", autoCompactAt: "when less than {n} tokens are left", autoCompactFull: "when the context is full", directory: "Directory", messagesLabel: "Messages",
     cmdArgs: { compact: "[focus]", model: "[name]", effort: "[level]" },
     cmd: { help: "Show these commands", new: "Start a new conversation", resume: "Open a saved conversation", compact: "Summarise older turns now; add what the summary must keep", continue: "Continue the last run", model: "Switch model; no name opens the settings", effort: "Set the thinking level", context: "Context use, model and spending", export: "Download the conversation as Markdown", files: "Open the file manager", settings: "Open the settings", debug: "Show or hide the debug panel" },
   },
@@ -355,6 +383,7 @@ const STRINGS = {
     sTabModel: "模型", sTabContext: "上下文", sCompact: "上下文快满时", sCompactSummary: "把较早的对话写成摘要（多一次模型调用）", sCompactTrim: "只裁剪：先删旧的工具结果，再删最早的对话", sCompactAt: "剩余少于多少 tokens 时开始", sKeepRecent: "原样保留最近多少 tokens", sDefaultN: "默认（{n}）", sCompactNote: "{model}：剩余 {at} tokens 时开始，原样保留约 {keep} tokens（最多为上下文 {window} 的 20% / 40%）", sCompactNoteTrim: "{model}：剩余少于 {at} tokens 时裁剪（最多为上下文 {window} 的 20%）", autoTrim: "自动裁剪", debug: "调试", dCalls: "调用", dRequests: "请求", dEvents: "事件", dContext: "上下文", dTools: "工具", dClear: "清空记录", dFilter: "按类型过滤",
     dNoCalls: "还没有工具调用。", dNoRequests: "还没有模型请求。每次调用模型都会记在这里，包括发了什么、收到什么。", dNoEvents: "还没有事件。",
     dSystem: "系统提示词", dMessages: "发给模型的消息", dPayload: "请求内容", dResponse: "响应", dRun: "运行", dTurn: "第 {n} 轮", sent: "已发送", justNow: "刚刚", minutesAgo: "{n} 分钟前", hoursAgo: "{n} 小时前", context: "上下文", copy: "复制", copied: "已复制", rewind: "回退到这里", rewindTitle: "回退到这条消息", regen: "重新回答", regenTitle: "重新回答这个问题", regenMsg: "这个回答及之后的对话会被删除，问题重新发送。", delTurn: "删除", delTurnTitle: "删除这一轮问答？", delTurnMsg: "这条提问和它的回答会从对话中删除，文件不受影响。", replyCost: "费用：{cost}", replyUsage: "输入 {in} · 输出 {out} · {calls} 次调用",
+    older: "加载更早的消息", olderBusy: "等这次回复结束后再加载更早的消息。",
     rewindMsg: "它之后的对话会被删除，消息内容放回输入框。", rewindFiles: "同时把目录里的文件恢复到那一刻", rewindGone: "这条消息已不在对话里（可能已被压缩）。", rewindSnapshot: "{time} 时的 {n} 个文件（{size}）", rewindPartial: "超过 2 MB 的文件没进快照，会保持原样。", rewindGoneFile: "{path} 已不在目录里。",
     running: "运行中", waitingAnswer: "等待你回答", finished: "已完成", bgLimit: "后台已有 {n} 个会话在运行，先停掉一个再切换。",
     settings: "设置", sVision: "可看图", sVisionYes: "可看图", sVisionNo: "仅文字", noVision: "{model} 不能看图：图片已保存为文件，但模型看不到图里的内容。", sEffort: "思考强度", sEffortDefault: "模型默认", sEffortNone: "这个模型没有思考强度可调", sModel: "模型", sDefault: "平台默认", sMaxTurns: "每次运行最大轮数", sMaxTokens: "单次回复最大输出", sPrice: "单价", sPriceLine: "每百万 tokens 输入 {in} · 输出 {out}", sPerCall: "每次调用 {amount}", sAuto: "模型上限", sCustomN: "自定义", filter: "搜索…", sPerms: "工具权限", sAsk: "破坏性操作先询问", sAutoPerm: "全部自动允许", sCustom: "由应用决定",
@@ -371,7 +400,7 @@ const STRINGS = {
     worked: "已工作 {t}", workedNoTime: "工作过程", sec: "{s}秒", minSec: "{m}分{s}秒", hourMin: "{h}小时{m}分",
     command: "命令", user: "用户", compacting: "正在压缩上下文…", nothingToCompact: "暂时没有可压缩的内容", busyCmd: "请等当前任务结束（或先停止）", nothingToExport: "还没有可导出的内容", nothingToContinue: "没有可继续的内容",
     unknownModel: "没有名为“{name}”的模型", modelSet: "模型：{name}", effortSet: "思考强度：{name}", effortLevels: "{model} 的思考强度：{levels}", unknownEffort: "“{name}”不是 {model} 的思考强度（{levels}）", debugOff: "调试模式未开启",
-    cmdsTitle: "命令", cmdsMore: "模板（/名称）和 Skill（/skill:名称）在输入时列出。", autoCompact: "自动压缩", autoCompactAt: "剩余不足 {n} tokens 时", directory: "目录", messagesLabel: "消息",
+    cmdsTitle: "命令", cmdsMore: "模板（/名称）和 Skill（/skill:名称）在输入时列出。", autoCompact: "自动压缩", autoCompactAt: "剩余不足 {n} tokens 时", autoCompactFull: "上下文用满时", directory: "目录", messagesLabel: "消息",
     cmdArgs: { compact: "[重点]", model: "[名称]", effort: "[档位]" },
     cmd: { help: "显示这些命令", new: "开始新对话", resume: "打开保存的对话", compact: "立即压缩较早的对话，可附上要保留的重点", continue: "继续上一次运行", model: "切换模型，不带名称则打开设置", effort: "设置思考强度", context: "上下文占用、模型和花费", export: "把对话下载为 Markdown", files: "打开文件管理", settings: "打开设置", debug: "显示或隐藏调试面板" },
   },
@@ -615,6 +644,8 @@ const CSS = tokenCSS() + `
 @keyframes ra-shimmer{from{background-position:100% 0}to{background-position:0 0}}
 @media (prefers-reduced-motion:reduce){.ra-pending>span{animation:none;color:var(--ra-fg-muted);background:none}}
 .ra-time{text-align:center;font-size:12px;color:var(--ra-fg-muted);padding:14px 0 2px}
+.ra-olderrow{display:flex;justify-content:center;padding:6px 0 2px}
+.ra-chat .ra-older{font-size:12px;color:var(--ra-fg-muted)}
 .ra-work{border-bottom:1px solid var(--ra-border);padding-bottom:6px;margin-bottom:4px}
 .ra-work>summary{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--ra-fg-muted);cursor:pointer;list-style:none;user-select:none;padding:2px 0}
 .ra-work>summary::-webkit-details-marker{display:none}
@@ -667,6 +698,8 @@ const CSS = tokenCSS() + `
 .ra-tool>summary .ra-chev{color:var(--ra-fg-muted);transition:transform .15s}
 .ra-tool[open]>summary .ra-chev{transform:rotate(90deg)}
 .ra-tool .ra-ticon{width:20px;height:20px;border-radius:4px;background:var(--ra-accent-subtle);color:var(--ra-accent-fg);display:inline-flex;align-items:center;justify-content:center}
+.ra-tool .ra-ticon[data-tone="warning"]{background:var(--ra-warn-bg);color:var(--ra-warn-fg)}
+.ra-tool .ra-ticon[data-tone="danger"]{background:var(--ra-red-subtle);color:var(--ra-red)}
 .ra-tool.fail .ra-ticon{background:var(--ra-red-subtle);color:var(--ra-red)}
 .ra-tool .ra-tname{font-weight:600;white-space:nowrap}
 .ra-tool .ra-tname.own{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -718,6 +751,9 @@ const CSS = tokenCSS() + `
 .ra-q .ra-opt small{display:block;color:var(--ra-fg-muted);font-size:12px}
 .ra-q .ra-field{border:1px solid var(--ra-border);border-radius:6px;padding:6px 10px;background:var(--ra-bg);width:100%;font-size:14px}
 .ra-q .ra-field:focus{border-color:var(--ra-accent)}
+.ra-q .ra-field.bad{border-color:var(--ra-red)}
+.ra-q .ra-form{display:flex;flex-direction:column;gap:8px;margin:2px 0 4px}
+.ra-q .ra-ff{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--ra-fg-muted)}
 .ra-q textarea.ra-field{min-height:96px;max-height:200px;resize:vertical}
 .ra-btns{display:flex;justify-content:flex-end;gap:8px}
 .ra-cbody{margin:2px 0 10px;max-height:min(60vh,560px);overflow:auto;min-width:0}
@@ -1168,10 +1204,49 @@ function inlineUI(askArea: HTMLElement, toasts: HTMLElement, t: Strings, onChang
       }
       card.append(list);
       const row = h("div", "ra-btns");
-      row.append(btn(t.cancel, "ghost", () => done(null)), btn(t.ok, "solid", () => {
-        const picked = inputs.filter((i) => i.checked).map((i) => (i.value === "__other__" ? (other?.value.trim() ?? "") : i.value)).filter(Boolean);
-        if (picked.length) done(picked);
-      }));
+      const pickedNow = () => inputs.filter((i) => i.checked).map((i) => (i.value === "__other__" ? (other?.value.trim() ?? "") : i.value)).filter(Boolean);
+      // How many may be picked (several choices only): OK waits until the count fits.
+      const min = opts.multi ? opts.min ?? 1 : 1, max = opts.multi ? opts.max : undefined;
+      const fits = (n: number) => n >= min && (max === undefined || n <= max);
+      const okBtn = btn(t.ok, "solid", () => { const picked = pickedNow(); if (fits(picked.length)) done(picked); });
+      if (opts.multi && (opts.min !== undefined || opts.max !== undefined)) {
+        const sync = () => { okBtn.disabled = !fits(pickedNow().length); };
+        list.addEventListener("change", sync); list.addEventListener("input", sync);
+        sync();
+      }
+      row.append(btn(t.cancel, "ghost", () => done(null)), okBtn);
+      card.append(row);
+    }, null, opts.signal),
+
+    form: (title, fields: FormField[], opts = {}) => open<Record<string, string | number> | null>((card, done) => {
+      head(card, title, opts.message);
+      const box = h("div", "ra-form");
+      const inputs = fields.map((f) => {
+        const label = h("label", "ra-ff");
+        label.append(h("span", "", (f.label ?? f.name) + (f.required ? " *" : "")));
+        const input = h("input", "ra-field"); input.type = f.type === "number" ? "number" : "text"; input.name = f.name;
+        if (f.type === "number") input.step = "any";
+        if (f.placeholder) input.placeholder = f.placeholder;
+        if (f.initial !== undefined) input.value = String(f.initial);
+        label.append(input);
+        box.append(label);
+        return { f, input };
+      });
+      const submit = () => {
+        const out: Record<string, string | number> = {};
+        for (const { f, input } of inputs) {
+          const raw = input.value.trim();
+          const bad = (!raw && f.required) || (!!raw && f.type === "number" && !Number.isFinite(Number(raw)));
+          input.classList.toggle("bad", bad);
+          if (bad) { input.focus(); return; }
+          if (raw) out[f.name] = f.type === "number" ? Number(raw) : raw;
+        }
+        done(out);
+      };
+      box.addEventListener("keydown", (ev) => { const e = ev as KeyboardEvent; if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(); } });
+      card.append(box);
+      const row = h("div", "ra-btns");
+      row.append(btn(t.cancel, "ghost", () => done(null)), btn(opts.ok ?? t.submit, "solid", submit));
       card.append(row);
     }, null, opts.signal),
 
@@ -1258,7 +1333,9 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   injectStyles();
   const lang = pickLocale(opts.locale);
   const t = STRINGS[lang];
-  const { toolSettings, client: clientOpt, provider: providerOpt, agent: givenAgent, workspace: wsOpt, resume: resumeOpt, palette: paletteOpt, vars: varsOpt, className, debug: debugOpt, settings: _settingsOpt, skillsMenu, title, placeholder, emptyState, suggestions, sessions, locale: _l, theme, showUsage, attachments: attachOpt, fileDialog: fileDialogOpt, uploadsDir: uploadsOpt, onOpenFile, onLink, onSession, files: filesOpt, headerActions, headerEnd, settingsTabs, composerTop, composerActions, permissionsSetting, rewindState, nextPrompt, webSearch: webSearchOpt, schedule: scheduleOpt, ...agentOpts } = opts;
+  const { toolSettings, client: clientOpt, provider: providerOpt, agent: givenAgent, workspace: wsOpt, resume: resumeOpt, palette: paletteOpt, vars: varsOpt, className, debug: debugOpt, settings: _settingsOpt, skillsMenu, title, placeholder, emptyState, suggestions, sessions, locale: _l, theme, showUsage, attachments: attachOpt, fileDialog: fileDialogOpt, uploadsDir: uploadsOpt, onOpenFile, onLink, onSession, files: filesOpt, headerActions, headerEnd, settingsTabs, composerTop, composerActions, permissionsSetting, rewindState, nextPrompt, webSearch: webSearchOpt, schedule: scheduleOpt, queue: queueOpt, replyActions, clearButton, commands: commandsOpt, uploadImage, headerStart, ...agentOpts } = opts;
+  // Steering and queueing while a run is going (off: the composer only offers Stop then, and what is typed stays in it).
+  const canQueue = queueOpt !== false;
   const uploadsDir = "/" + (uploadsOpt ?? "/uploads").replace(/^\/+|\/+$/g, "");
   setFileDialog(fileDialogOpt);
   const provider: ModelProvider | null = providerOpt ? toProvider(providerOpt) : clientOpt ? toProvider(clientOpt) : givenAgent?.provider ?? null;
@@ -1315,14 +1392,14 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   const clearBtn = h("button", "ra-btn ghost"); clearBtn.type = "button"; clearBtn.innerHTML = I.eraser() + `<span>${escapeHTML(t.clearChat)}</span>`; clearBtn.style.display = "none";
   // One conversation, no list of them (sessions: false, or the host's own agent): Clear stands in for New chat, and shows only when there is something to clear.
   let oneChat = false;
-  const syncClear = () => { clearBtn.style.display = oneChat && agent?.messages.length ? "" : "none"; };
+  const syncClear = () => { clearBtn.style.display = clearButton !== false && oneChat && agent?.messages.length ? "" : "none"; };
   // How full the context is, as a ring; a click opens the numbers and the spending.
   const useBtn = h("button", "ra-btn ghost ra-usebtn"); useBtn.type = "button"; useBtn.style.display = "none";
   const setBtn = h("button", "ra-btn ghost"); setBtn.type = "button"; setBtn.innerHTML = I.gear(); setBtn.title = t.settings; setBtn.setAttribute("aria-label", t.settings);
   // In a narrow chat the labels fold away and only the icons show: each button keeps its name.
   for (const [btn, label] of [[debugBtn, t.debug], [filesBtn, t.files], [skillsBtn, t.skills], [schedBtn, t.sched], [histBtn, t.history], [newBtn, t.newChat], [clearBtn, t.clearChat]] as const) { btn.setAttribute("aria-label", label); if (!btn.title) btn.title = label; }
-  for (const el of [...(headerActions ?? []), ...(headerEnd ?? []), ...(composerTop ? [composerTop] : []), ...(emptyState instanceof HTMLElement ? [emptyState] : [])]) el.classList.add("ra-host");
-  head.append(titleEl, modelEl, h("span", "ra-sp"), useBtn, debugBtn, filesBtn, skillsBtn, schedBtn, histBtn, newBtn, clearBtn, ...(headerActions ?? []), setBtn, ...(headerEnd ?? []));
+  for (const el of [...(headerStart ?? []), ...(headerActions ?? []), ...(headerEnd ?? []), ...(composerTop ? [composerTop] : []), ...(emptyState instanceof HTMLElement ? [emptyState] : [])]) el.classList.add("ra-host");
+  head.append(...(headerStart ?? []), titleEl, modelEl, h("span", "ra-sp"), useBtn, debugBtn, filesBtn, skillsBtn, schedBtn, histBtn, newBtn, clearBtn, ...(headerActions ?? []), setBtn, ...(headerEnd ?? []));
   if (title === false) head.style.display = "none";
   const log = h("div", "ra-log");
   const inner = h("div", "ra-col");
@@ -1394,7 +1471,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   };
   drawWeb();
   if (!webShown) webBtn.style.display = "none";
-  const applyWeb = (a: Agent) => { if (webShown) a.configure({ webTools: webOn }); };
+  const applyWeb = (a: ChatAgent) => { if (webShown) a.configure({ webTools: webOn }); };
   webBtn.addEventListener("click", () => {
     webOn = !webOn;
     try { localStorage.setItem(WEB_KEY, webOn ? "1" : "0"); } catch { /* private mode */ }
@@ -1435,7 +1512,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   target.replaceChildren(root);
 
   // State.
-  let agent: Agent;
+  let agent: ChatAgent;
   const list = new VirtualList(log, inner, {
     estimate: 96, overscan: 400, rowClass: "ra-row",
     onFollow: (following) => {
@@ -1480,7 +1557,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   });
   const MAX_BACKGROUND = 3;
   /** Sessions the chat made that are still running after the user switched away (and the current one). */
-  const live = new Map<string, Agent>();
+  const live = new Map<string, ChatAgent>();
   const bgSubs = new Map<string, Array<() => void>>();
   const parked = new Map<string, HTMLElement[]>();
   /** Background sessions whose question waits for the user to come back. */
@@ -1509,9 +1586,9 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     notify: (m, l) => ui.notify(m, l),
   });
   /** Whether rewinding may restore files: only a directory of the session's own, kept in IndexedDB (not a folder on disk, not shared). */
-  const restorable = (a: Agent) => !!a.workspace && typeof wsOpt === "function" && !a.workspace.root;
-  const background = () => [...live.values()].filter((a) => a !== agent && (a.busy || a.queued.length > 0 || waiting.has(a.id)));
-  const titleOfAgent = (a: Agent) => { const text = a.title ?? titleOf({ v: 2, id: a.id, messages: a.messages, usage: a.usage, droppedTurns: 0, savedAt: 0 }); return text === UNTITLED ? t.untitled : text.length > 40 ? text.slice(0, 37) + "…" : text; };
+  const restorable = (a: ChatAgent) => !!a.workspace && typeof wsOpt === "function" && !a.workspace.root;
+  const background = () => [...live.values()].filter((a) => a !== agent && (a.busy || (a.queued?.length ?? 0) > 0 || waiting.has(a.id)));
+  const titleOfAgent = (a: ChatAgent) => { const text = a.title ?? titleOf({ v: 2, id: a.id, messages: a.messages, usage: a.usage, droppedTurns: 0, savedAt: 0 }); return text === UNTITLED ? t.untitled : text.length > 40 ? text.slice(0, 37) + "…" : text; };
   const markBackground = () => histBtn.classList.toggle("ra-bg", background().length > 0);
   /** The Chats count: the conversations, open one included, shown once there is another (redrawn after a run, a switch, a delete). */
   let histTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1530,7 +1607,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     }, 50);
   };
   /** The work files as they are when a message is sent, so a rewind to it can put them back. */
-  const checkpoint = async (a: Agent, msg: ChatMessage) => {
+  const checkpoint = async (a: ChatAgent, msg: ChatMessage) => {
     const ts = tsOf(msg);
     if (!a.workspace || !ts) return;
     // The app's own state (rewindState), kept beside the conversation.
@@ -1541,20 +1618,20 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     try { await takeCheckpoint(a.workspace, ts); } catch (err) { console.warn("agent: checkpoint failed", err); }
   };
   /** Keeps an eye on a session running in the background: a notice when it ends, dropped once idle. */
-  const watchBackground = (a: Agent) => {
+  const watchBackground = (a: ChatAgent) => {
     if (bgSubs.has(a.id)) return;
     const subs: Array<() => void> = [];
     subs.push(a.on("run_end", () => {
       if (agent === a) return;
       ui.notify(`${titleOfAgent(a)} · ${t.finished}`);
       // `busy` flips after the run's promise settles, a tick after this event.
-      setTimeout(() => { if (!mounted) return; if (agent !== a && !a.busy && !a.queued.length && !waiting.has(a.id)) { live.delete(a.id); unwatchBackground(a); release(a); } markBackground(); }, 50);
+      setTimeout(() => { if (!mounted) return; if (agent !== a && !a.busy && !a.queued?.length && !waiting.has(a.id)) { live.delete(a.id); unwatchBackground(a); release(a); } markBackground(); }, 50);
     }));
     subs.push(a.on("run_start", (ev: { message: ChatMessage | null }) => { markBackground(); if (ev.message) void checkpoint(a, ev.message); }));
     bgSubs.set(a.id, subs);
     markBackground();
   };
-  const unwatchBackground = (a: Agent) => { bgSubs.get(a.id)?.forEach((u) => u()); bgSubs.delete(a.id); };
+  const unwatchBackground = (a: ChatAgent) => { bgSubs.get(a.id)?.forEach((u) => u()); bgSubs.delete(a.id); };
   // The header buttons of the two side panels show which one is open, however it was opened or closed.
   const panel = filesPanel({ t, root, editorHost: chatCol, notify: (m, l) => ui.notify(m, l), onChange: () => void refreshCommands(), onShow: (v) => filesBtn.classList.toggle("on", v) });
   main.append(panel.el);
@@ -1667,7 +1744,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     copy.addEventListener("click", () => { void navigator.clipboard?.writeText(row.text).then(() => ui.notify(t.copied)); });
     const back = h("button", "ra-ib"); back.type = "button"; back.innerHTML = I.undo(); back.title = t.rewind; back.setAttribute("aria-label", t.rewind);
     back.addEventListener("click", () => void rewindTo(row));
-    foot.append(time, copy, back);
+    foot.append(time, copy, ...(replyActions?.rewind === false ? [] : [back]));
     el.addEventListener("mouseenter", () => row.update());
     row.update = () => {
       const ts = tsOf(row.msg);
@@ -1747,7 +1824,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   /** A message the user wrote (not a compaction summary or the agent's own note). */
   const isUserTurn = (m: ChatMessage) => m.role === "user" && !(typeof m.content === "string" && (summaryOf(m) !== null || m.content.startsWith("[environment]")));
   /** The question-and-answer a reply belongs to: from its user message up to the next one. */
-  const turnOf = (a: Agent, last: ChatMessage): { start: number; end: number } | null => {
+  const turnOf = (a: ChatAgent, last: ChatMessage): { start: number; end: number } | null => {
     const msgs = a.messages, i = msgs.indexOf(last);
     if (i < 0) return null;
     let start = i; while (start >= 0 && !isUserTurn(msgs[start]!)) start--;
@@ -1775,9 +1852,9 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
       if (!(await modalConfirm(root, t.delTurnTitle, t.delTurnMsg, { danger: true, ok: t.delTurn, cancel: t.cancel }))) return;
       const turn = agent === a ? turnOf(a, last) : null;
       if (!turn) return;
-      try { if (a.busy) { ui.cancelAll(); await a.abort(); } await a.remove(turn.start, turn.end); } catch (err) { ui.notify((err as Error).message, "error"); }
+      try { if (a.busy) { ui.cancelAll(); await a.abort(); } await a.remove?.(turn.start, turn.end); } catch (err) { ui.notify((err as Error).message, "error"); }
     })());
-    foot.append(copy, again, del);
+    foot.append(copy, ...(replyActions?.retry === false ? [] : [again]), ...(replyActions?.delete === false ? [] : [del]));
     const u = (last as ChatMessage & { runUsage?: { total_cost: number; prompt_tokens: number; completion_tokens: number; calls: number } }).runUsage;
     if (u && u.calls) {
       const show = (currency?: string) => { cost.textContent = t.replyCost.replace("{cost}", fmtCost(u.total_cost, currency)); };
@@ -1802,7 +1879,8 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     const ws = agent?.workspace;
     const inline = new Map<string, string>();
     for (const p of parts) if (p.type === "text") { const m = /^<file name="([^"]*)">\n([\s\S]*)\n<\/file>$/.exec(p.text); if (m) inline.set(m[1]!, m[2]!); }
-    const images = parts.flatMap((p) => (p.type === "image_url" && p.image_url.url.startsWith("data:") ? [p.image_url.url] : []));
+    // The pictures the message carried: inline, or at an address (a host that uploads them: `uploadImage`).
+    const images = imagesOf(parts);
     const files: File[] = [], paths: Array<string | undefined> = [], missing: string[] = [];
     for (const line of block.text.split("\n").slice(1)) {
       const a = parseAttachLine(line);
@@ -2000,6 +2078,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     const sum = h("summary");
     const d = displayOf(name), label = labelOf(name, args);
     const icon = h("span", "ra-ticon"); icon.innerHTML = d?.icon ?? (TOOL_ICON[name] ?? I.wrench)();
+    if (d?.tone) icon.dataset.tone = d.tone;
     const end = h("span", "ra-tend");
     end.innerHTML = '<span class="ra-spin"></span>';
     sum.innerHTML = `<span class="ra-chev">${I.chev()}</span>`;
@@ -2104,7 +2183,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   };
 
   /** Pictures a tool returned, shown under its result (a screenshot, a chart). */
-  const imagesOf = (content: unknown): string[] => Array.isArray(content) ? content.flatMap((p: ContentPart) => (p.type === "image_url" && /^(data:image\/|https?:)/.test(p.image_url.url) ? [p.image_url.url] : [])) : [];
+  const imagesOf = (content: unknown): string[] => Array.isArray(content) ? content.flatMap((p: ContentPart) => (p.type === "image_url" && /^(data:image\/|https?:|\/(?!\/))/.test(p.image_url.url) ? [p.image_url.url] : [])) : [];
   /** The file a finished call is about, when it really is one: open it and, unless the app handles files itself, download it. */
   const offerFile = async (card: ToolCard) => {
     const ws = agent?.workspace;
@@ -2202,6 +2281,18 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     // One row per reply, as live: every turn between two user messages; text-less turns (thinking + tool calls) share a group.
     let last: { items: Item[]; calls: HistCall[]; start?: number; end?: number; msg?: ChatMessage } | null = null;
     let lastUserTs: number | undefined;
+    // An agent that holds only the recent part of its conversation: the rest comes on demand.
+    const src = agent;
+    if (src?.hasOlder && src.loadOlder) {
+      const b = h("button", "ra-btn ghost ra-older"); b.type = "button"; b.textContent = t.older;
+      b.addEventListener("click", () => {
+        if (src.busy) { ui.notify(t.olderBusy, "warning"); return; }
+        b.disabled = true;
+        void src.loadOlder!().catch((err) => { b.disabled = false; ui.notify((err as Error).message, "error"); });
+      });
+      const el = h("div", "ra-olderrow"); el.append(b);
+      addRow({ render: () => el, el });
+    }
     const flush = (atEnd = false) => {
       if (!last) return;
       const m = last; last = null;
@@ -2313,17 +2404,19 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     ? scheduleTools(schedStore, { ...schedCfg, onChange: () => refreshSched() }).map((x) => ({ ...x, display: { ...x.display, icon: I.clock(), label: schedLabels[x.name] } }))
     : [];
   const chatTools: Tool[] = [...(agentOpts.tools ?? []), ...(nextPrompt ? [nextPromptTool as Tool] : []), ...schedTools];
+  // A host's agent brings its own tools: the ones it hides are read from it as well (when it is attached).
   const hiddenTools = new Set(chatTools.filter((x) => x.display?.hidden).map((x) => x.name));
+  const hideToolsOf = (a: ChatAgent) => { for (const x of a.tools ?? []) if (x.display?.hidden) hiddenTools.add(x.name); };
   /** Send is there only while idle with something to send (text, a file, context); steer and follow-up only while busy with something to send. */
   const syncSend = () => {
     const busy = root.dataset.busy === "1", any = !!(ta.value.trim() || pendingFiles.length || pendingContext.length);
     sendBtn.style.display = !busy && any ? "" : "none";
-    steerBtn.style.display = fuBtn.style.display = busy && any ? "" : "none";
+    steerBtn.style.display = fuBtn.style.display = canQueue && busy && any ? "" : "none";
   };
   const setBusy = (busy: boolean) => {
     root.dataset.busy = busy ? "1" : "";
-    ta.placeholder = busy ? fill(t.placeholderBusy) : (nextSuggestion ?? placeholder ?? t.placeholder);
-    hint.textContent = fill(busy ? t.hintBusy : nextSuggestion ? t.hintNext : t.hintIdle);
+    ta.placeholder = busy && canQueue ? fill(t.placeholderBusy) : (nextSuggestion ?? placeholder ?? t.placeholder);
+    hint.textContent = fill(busy && canQueue ? t.hintBusy : nextSuggestion ? t.hintNext : t.hintIdle);
     syncSend();
     stopBtn.style.display = busy ? "" : "none";
     renderQueue();
@@ -2341,13 +2434,13 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     const actions = (item: (typeof q)[number]) => {
       const box = h("span", "ra-qa");
       // Send now: a queued follow-up becomes a steer, inserted at the next step of the running task.
-      if (item.kind !== "steer") box.append(btn(I.enter(), t.sendNow, () => { if (a.dequeue(item.message)) a.steer(item.message.content as string | ContentPart[]); renderQueue(); }));
+      if (item.kind !== "steer") box.append(btn(I.enter(), t.sendNow, () => { if (a.dequeue?.(item.message)) a.steer?.(item.message.content as string | ContentPart[]); renderQueue(); }));
       box.append(btn(I.pen(), t.editQueued, () => {
-        if (!a.dequeue(item.message)) return;
+        if (!a.dequeue?.(item.message)) return;
         ta.value = ta.value.trim() ? `${textOf(item.message)}\n${ta.value}` : textOf(item.message);
         ta.focus(); renderQueue();
       }));
-      box.append(btn(I.x(14), t.remove, () => { a.dequeue(item.message); renderQueue(); }));
+      box.append(btn(I.x(14), t.remove, () => { a.dequeue?.(item.message); renderQueue(); }));
       return box;
     };
     const kindTag = (item: (typeof q)[number]) => (item.kind === "steer" ? h("span", "ra-qk", t.steer) : null);
@@ -2487,7 +2580,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   root.addEventListener("drop", (e) => { if (!root.dataset.drop) return; e.preventDefault(); dragDepth = 0; delete root.dataset.drop; void addFiles(e.dataTransfer?.files); });
 
   /** The message to send: the text, the attachment list (saved to the directory, or inlined), and pictures for the model. */
-  const buildContent = async (text: string, taken: Attachment[], target: Agent): Promise<string | ContentPart[]> => {
+  const buildContent = async (text: string, taken: Attachment[], target: ChatAgent): Promise<string | ContentPart[]> => {
     if (!taken.length) return text;
     // Saved as files only when the model has file tools to read them; otherwise they go into the message.
     const ws = agentOpts.fileTools === false ? null : target.workspace;
@@ -2522,6 +2615,12 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
         parts.push({ type: "video_url", video_url: { url: b64 } } as ContentPart);
       }
       if (a.image && !blind && a.file.size <= MAX_IMAGE_PART) {
+        if (uploadImage) {
+          // The host puts the picture where its server reads it: the message carries the address.
+          try { parts.push({ type: "image_url", image_url: { url: await uploadImage(a.file) } }); }
+          catch (err) { ui.notify(`${a.name}: ${(err as Error)?.message || String(err)}`, "error"); }
+          continue;
+        }
         const b64 = await new Promise<string>((res) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.readAsDataURL(a.file); });
         parts.push({ type: "image_url", image_url: { url: b64 } });
       }
@@ -2541,6 +2640,8 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     if ((!text && !pendingFiles.length && !pendingContext.length) || !agent || sending) return;
     clearNext();
     if (runBuiltin(text)) return;
+    // Without a queue nothing is sent while a run (or a compaction) is going: the text waits in the composer.
+    if (!canQueue && (agent.busy || compacting)) return;
     // While compacting, a message waits for it and then runs (Enter, Steer and Follow-up alike).
     if (compacting) mode = "followUp";
     const a = agent;
@@ -2584,8 +2685,8 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
         await a.prompt(content);
         return;
       }
-      if (mode === "steer") a.steer(content);
-      else void a.followUp(content).catch(() => undefined);
+      if (mode === "steer") a.steer?.(content);
+      else void a.followUp?.(content).catch(() => undefined);
       renderQueue();
     } catch (err) { awaitingRow = null; setAlert((err as Error).message); }
   };
@@ -2657,7 +2758,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     return levels.length ? { levels, def: typeof f.default === "string" ? f.default : undefined } : null;
   };
   /** Puts the user's settings on an agent (every open session gets the same ones). */
-  const applyTo = (ag: Agent, s: UserSettings, p: "ask" | "auto" | null) => {
+  const applyTo = (ag: ChatAgent, s: UserSettings, p: "ask" | "auto" | null) => {
     const hostEffort = (agentOpts.extra as { reasoning_effort?: unknown } | undefined)?.reasoning_effort;
     ag.configure({ model: s.model ?? agentOpts.model, maxTurns: s.maxTurns ?? agentOpts.maxTurns ?? 100, maxTokens: s.maxTokens ?? (typeof agentOpts.maxTokens === "number" ? agentOpts.maxTokens : "auto"), permissions: p ?? agentOpts.permissions ?? "ask", reasoningEffort: s.reasoningEffort ?? (typeof hostEffort === "string" ? hostEffort : null), compaction: { summarize: s.summarize ?? hostCompaction.summarize, reserveTokens: s.reserveTokens ?? hostCompaction.reserveTokens, keepRecentTokens: s.keepRecentTokens ?? hostCompaction.keepRecentTokens } });
     modelEl.textContent = ag.model ?? ""; modelEl.style.display = ag.model ? "" : "none";
@@ -2875,7 +2976,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
       const row = h("div", "ra-mi" + (isCur ? " ra-cur" : ""));
       const b = h("button"); b.type = "button";
       const bg = s ? live.get(s.id) : undefined;
-      const state = s && bg && bg !== cur ? (waiting.has(s.id) ? ` · ${t.waitingAnswer}` : bg.busy || bg.queued.length ? ` · ${t.running}` : "") : "";
+      const state = s && bg && bg !== cur ? (waiting.has(s.id) ? ` · ${t.waitingAnswer}` : bg.busy || bg.queued?.length ? ` · ${t.running}` : "") : "";
       // The title line: the title shortens, the "Current" tag (and a spinner for a running session) always shows.
       const name = h("span", "ra-mt");
       if (state && !waiting.has(s!.id)) name.append(h("span", "ra-spin"));
@@ -3001,7 +3102,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   const runScheduled = async (task: ScheduledTask): Promise<{ status: "ok" | "error" | "stopped"; note?: string; cost?: number }> => {
     await ready;
     const text = `${t.schedRunHead.replace("{name}", task.name).replace("{time}", formatLocalTime(Date.now()))}\n\n${task.prompt}`;
-    let a: Agent;
+    let a: ChatAgent;
     if (givenAgent || oneChat) a = agent ?? givenAgent!;
     else {
       const sid = task.session ?? `sched_${task.id}`;
@@ -3010,7 +3111,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
       if (a !== agent) { await a.ready(); live.set(sid, a); watchBackground(a); }
     }
     // Its own conversation is named after it (the first message would be the run's header).
-    if (!givenAgent && !oneChat) a.setTitle(`⏰ ${task.name}`);
+    if (!givenAgent && !oneChat) a.setTitle?.(`⏰ ${task.name}`);
     ui.notify(t.schedStarted.replace("{name}", task.name));
     const r = a === agent ? await promptFromHost(text) : await a.prompt(text);
     refreshHistCount();
@@ -3019,7 +3120,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   };
   /** Idle: nothing running in any conversation, no question open, not switching, the user not typing. */
   const schedIdle = () => mounted && !switching && !!agent && asked === 0 && waiting.size === 0
-    && ![...live.values()].some((a) => a.busy || a.queued.length > 0)
+    && ![...live.values()].some((a) => a.busy || (a.queued?.length ?? 0) > 0)
     && !(document.activeElement === ta && ta.value.trim());
   const scheduler = schedStore ? new Scheduler({ store: schedStore, run: runScheduled, idle: schedIdle, lockPrefix: `__runapps_agent_chat:${project}:schedules`, onChange: () => refreshSched() }) : null;
   if (scheduler) {
@@ -3190,7 +3291,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   const fail = (err: unknown) => ui.notify((err as Error).message, "error");
   let compacting = false;
   /** The conversation as Markdown: what was said, and the tools each turn called. */
-  const transcriptMarkdown = (a: Agent): string => {
+  const transcriptMarkdown = (a: ChatAgent): string => {
     const out = [`# ${titleOfAgent(a)}`, ""];
     for (const m of a.messages) {
       if (m.role === "tool" || m.role === "system") continue;
@@ -3240,7 +3341,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     }
   };
   /** The latest message the user wrote, and its words without what was attached. */
-  const latestAsked = (a: Agent) => {
+  const latestAsked = (a: ChatAgent) => {
     const list = a.messages;
     let index = list.length - 1;
     while (index >= 0 && !(list[index]!.role === "user" && summaryOf(list[index]!) === null)) index--;
@@ -3251,7 +3352,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     return { index, msg, text: typed.trim(), files };
   };
   /** The smallest model that can take the request, else the largest that is larger than this one. */
-  const roomierModel = async (a: Agent, used: number, window: number): Promise<CatModel | undefined> => {
+  const roomierModel = async (a: ChatAgent, used: number, window: number): Promise<CatModel | undefined> => {
     const current = a.model || (await a.modelInfo())?.id;
     const asked = latestAsked(a)?.msg.content;
     const pictures = Array.isArray(asked) && asked.some((p) => p.type === "image_url");
@@ -3261,27 +3362,27 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     return larger.find((m) => m.max_input_tokens! >= used * 1.2) ?? larger[larger.length - 1];
   };
   /** Rewinds past the latest message, to send it again or change it. */
-  const takeBack = async (a: Agent) => {
+  const takeBack = async (a: ChatAgent) => {
     const asked = latestAsked(a);
     if (!asked) return null;
     await a.rewind(asked.index);
     if (agent === a) { renderHistory(a.messages); showUsage_(a); }
     return asked;
   };
-  const sendText = async (a: Agent, text: string) => {
+  const sendText = async (a: ChatAgent, text: string) => {
     if (agent === a && !a.busy) awaitingRow = addUser(text);
     await a.prompt(text);
   };
   /** Carries on in a new conversation that starts from a summary of this one; the latest message goes along. */
-  const continueInNew = async (a: Agent) => {
+  const continueInNew = async (a: ChatAgent) => {
     const asked = latestAsked(a);
     compacting = true;
     let summary: string | null = null;
-    try { summary = await a.summarize(asked?.msg); } finally { compacting = false; closeActive(); }
+    try { summary = (await a.summarize?.(asked?.msg)) ?? null; } finally { compacting = false; closeActive(); }
     await new Promise((r) => setTimeout(r, 0));
     await (oneChat ? clearConversation() : newSession().then(() => undefined));
     const b = agent;
-    if (summary) { await b.seed(summary); renderHistory(b.messages); showUsage_(b); }
+    if (summary) { await b.seed?.(summary); renderHistory(b.messages); showUsage_(b); }
     else if (a.messages.length > 1) ui.notify(t.ovNoSummary, "warning");
     setBusy(false);
     if (!asked) return;
@@ -3290,7 +3391,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     else if (asked.text) await sendText(b, asked.text);
   };
   /** A request that does not fit the model: says why in the chat's language and offers what solves it, one click each. */
-  const addOverflow = async (a: Agent, ov: ContextOverflow) => {
+  const addOverflow = async (a: ChatAgent, ov: ContextOverflow) => {
     const go = async () => { await new Promise((r) => setTimeout(r, 0)); await a.continue(); };
     const before = a.messages.slice(0, latestAsked(a)?.index ?? 0);
     // Turns not yet in a summary can still be compacted; a new chat helps only when there is something to leave behind.
@@ -3405,7 +3506,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   ];
   /** The built-ins this chat offers now (the files, settings and debug ones only where their button shows). */
   const builtinCommands = (): Command[] => builtins
-    .filter((b) => (b.name !== "files" || (!!agent?.workspace && filesOpt !== false)) && (b.name !== "settings" || hasSettings) && (b.name !== "debug" || debugOn) && (b.name !== "resume" || (!givenAgent && !!agent?.workspace && !oneChat)))
+    .filter((b) => (!commandsOpt || commandsOpt.includes(b.name)) && (b.name !== "files" || (!!agent?.workspace && filesOpt !== false)) && (b.name !== "settings" || hasSettings) && (b.name !== "debug" || debugOn) && (b.name !== "resume" || (!givenAgent && !!agent?.workspace && !oneChat)))
     .map((b) => ({ name: b.name, description: b.name === "new" && oneChat ? t.confirmClear.split(/[?？]/)[0]! : (t.cmd as Record<string, string>)[b.name] ?? "", kind: t.command, args: b.args, builtin: true }));
   /** `/name [arg]` naming a built-in: run it here (nothing goes to the model). */
   const runBuiltin = (text: string): boolean => {
@@ -3428,7 +3529,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   /** The currency the model's costs are in (its catalogue price), for the usage panel. */
   let costCurrency: string | undefined;
   /** The header's ring (how full the context is) and, while it is open, the usage panel. */
-  const showUsage_ = (a: Agent) => {
+  const showUsage_ = (a: ChatAgent) => {
     if (showUsage === false || agent !== a) return;
     if (!a.messages.length) { useBtn.style.display = "none"; if (menu?.classList.contains("ra-use")) closeMenu(); return; }
     void Promise.all([a.context(), a.modelInfo()]).then(([c, info]) => {
@@ -3445,10 +3546,10 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   };
   const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
   /** "Auto-compaction: when less than 16k tokens are left" (or Auto-trim), as the agent will do it now. */
-  const compactLine = (a: Agent, window: number) => { const c = a.compactionFor(window); return `${c.summarize ? t.autoCompact : t.autoTrim}: ${t.autoCompactAt.replace("{n}", fmtTokens(c.reserveTokens))}`; };
+  const compactLine = (a: ChatAgent, window: number) => { const c = a.compactionFor(window); return `${c.summarize ? t.autoCompact : t.autoTrim}: ${c.reserveTokens > 0 ? t.autoCompactAt.replace("{n}", fmtTokens(c.reserveTokens)) : t.autoCompactFull}`; };
   const pctOf = (used: number, window: number) => { const p = used / window; return used && p < 0.01 ? "<1%" : `${Math.round(Math.min(1, p) * 100)}%`; };
   /** The usage panel: how full the context is, what the conversation has cost, and Compact now. */
-  const fillUsage = (panel: HTMLElement, a: Agent, c: { used: number; window: number }) => {
+  const fillUsage = (panel: HTMLElement, a: ChatAgent, c: { used: number; window: number }) => {
     const ratio = Math.min(1, c.used / c.window), u = a.usage;
     panel.className = "ra-menu ra-use" + (ratio >= 0.9 ? " hi" : ratio >= 0.7 ? " mid" : "");
     const head = h("div", "ra-uh"); head.append(h("span", "", cap(t.context)), h("b", "", pctOf(c.used, c.window)));
@@ -3483,7 +3584,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   useBtn.addEventListener("click", () => void openUsage());
 
   /** How a run ended when it did not finish — stopped, turn limit (with Continue), error (with Retry); also drawn for a reopened session until its next run. */
-  const addEnd = (a: Agent, end: RunEnd | null) => {
+  const addEnd = (a: ChatAgent, end: RunEnd | null) => {
     if (!end) return;
     const go = () => { try { void a.continue().catch((e) => ui.notify((e as Error).message, "error")); } catch (e) { ui.notify((e as Error).message, "error"); } };
     if (end.overflow) void addOverflow(a, end.overflow);
@@ -3492,9 +3593,10 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     else addNote(t.stopped);
   };
 
-  const attach = async (a: Agent) => {
+  const attach = async (a: ChatAgent) => {
     for (const u of unsub) u();
     unsub = [];
+    hideToolsOf(a);
     // Skills added or removed anywhere (the menu, the agent, another tab): the count and the / list follow.
     if (a.workspace) { const ws = a.workspace; unsub.push(ws.onChange((c) => { if (ws.isSkillPath(c.path)) void refreshCommands(); })); }
     if (agent && agent !== a) parked.set(agent.id, ui.park());
@@ -3563,6 +3665,16 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     on("queued", () => renderQueue());
     // The host rewound the agent itself: show what it has now.
     on("rewind", () => { if (agent === a) { renderHistory(a.messages); showUsage_(a); } });
+    on("history", (ev: { reason: "older" | "newer" | "replace" }) => {
+      if (agent !== a) return;
+      const before = list.length, hadOlder = before > 0 && list.rows[0]?.el?.classList.contains("ra-olderrow") === true;
+      const following = list.follow, top = log.scrollTop;
+      renderHistory(a.messages);
+      // The row that was first is now further down by what came in before it.
+      if (ev.reason === "older") list.scrollToIndex(Math.max(0, list.length - (before - (hadOlder ? 1 : 0))));
+      else if (ev.reason === "newer" && !following) { list.follow = false; log.scrollTop = top; list.layout(); }
+      showUsage_(a);
+    });
     on("text_delta", (ev: { text: string }) => {
       const act = ensureActive();
       clearPending(act);
@@ -3619,14 +3731,14 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
       if (!ev.runId) { setBusy(true); replyStart = Date.now(); }
       showPending(t.compactingNow);
     });
-    on("compaction", (ev: { runId?: string; summary: boolean }) => {
+    on("compaction", (ev: { runId?: string; summary: boolean; summaryText?: string }) => {
       // In a run the model is asked next ("Thinking" again); compact() on its own is done.
       if (ev.runId) { if (active?.pending) showPending(); } else closeActive();
       // Trimming may happen at every turn of a long run: one note per run says so.
       if (!ev.summary && ev.runId && trimNoted === ev.runId) return;
       if (!ev.summary) trimNoted = ev.runId ?? null;
       const first = a.messages[0];
-      const s = first && typeof first.content === "string" ? summaryOf(first) : null;
+      const s = ev.summaryText ?? (first && typeof first.content === "string" ? summaryOf(first) : null);
       addNote(ev.summary ? t.compacted : t.trimmed, ev.summary && s ? s : undefined);
     });
     on("run_end", (r: RunResult) => {
@@ -3679,9 +3791,9 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   };
 
   /** Closes the workspace the chat opened for a session it no longer holds (it reopens on resume). */
-  const release = (a: Agent) => { dpanel.forget(a); if (typeof wsOpt === "function") a.workspace?.close(); };
-  let switching: Promise<Agent> | null = null;
-  const switchTo = (id?: string): Promise<Agent> => {
+  const release = (a: ChatAgent) => { dpanel.forget(a); if (typeof wsOpt === "function") a.workspace?.close(); };
+  let switching: Promise<ChatAgent> | null = null;
+  const switchTo = (id?: string): Promise<ChatAgent> => {
     if (givenAgent) return Promise.reject(new Error("newSession/resume need the chat to own its agent (pass a provider, not an agent)"));
     // One switch at a time: a double click on New chat makes one new session, not two.
     if (switching) return switching;
@@ -3689,7 +3801,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
       if (id && id === agent?.id) return agent;
       const prev = agent;
       if (prev) {
-        if (prev.busy || prev.queued.length > 0) {
+        if (prev.busy || (prev.queued?.length ?? 0) > 0) {
           if (background().length >= MAX_BACKGROUND) { ui.notify(t.bgLimit.replace("{n}", String(background().length)), "warning"); return prev; }
           watchBackground(prev);  // keeps running; its questions wait for the user to come back
         } else { live.delete(prev.id); release(prev); }  // idle and saved: rebuilt from storage when resumed
@@ -3707,7 +3819,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     await ready;
     const a = agent ?? givenAgent!;
     ui.cancelAll();
-    await a.clear();
+    await a.clear?.();
     if (agent === a || givenAgent === a) { renderHistory(a.messages); showUsage_(a); renderQueue(); setAlert(); }
   };
   const resume = (id: string) => switchTo(id);
@@ -3776,6 +3888,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     clear: clearConversation,
     addContext,
     setDebug(on) { debugOn = on; applyDebug(); },
+    setTitle(text) { titleEl.textContent = text; },
     updateComposerAction(id, patch) { const e = actionBtns.get(id); if (!e) return; Object.assign(e.a, patch); drawAction(e.btn, e.a); },
     setAppearance(o) {
       if (o.theme) themeNow = o.theme;

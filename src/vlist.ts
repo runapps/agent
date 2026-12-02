@@ -137,6 +137,22 @@ export class VirtualList {
     this.top.style.height = this.bottom.style.height = "0px";
   }
 
+  /**
+   * Puts row `i` at the top of the view and stops following the bottom. The
+   * rows above it are measured as they come into the window; the row stays
+   * where it is while they are (the layout anchors on the row at the top).
+   */
+  scrollToIndex(i: number): void {
+    if (this.disposed || i < 0 || i >= this.rows.length) return;
+    this.pinned = null;
+    this.follow = false;
+    const total = this.computeOffsets();
+    // Room to scroll that far before the window is rebuilt there: the spacers are what gives the list its height.
+    this.bottom.style.height = `${total}px`;
+    this.setTop(this.offsets[i]!);
+    this.layout();
+  }
+
   /** Jumps to the end and follows new output. */
   scrollToBottom(): void {
     this.pinned = null;

@@ -186,6 +186,8 @@ export interface ToolDisplay<A = any> {
   label?: (args: A) => string;
   /** The card's icon (SVG markup, about 14px). */
   icon?: string;
+  /** Marks the card's icon for a call the reader should notice: `warning` (it spends or acts for the user), `danger` (it deletes or publishes). */
+  tone?: "warning" | "danger";
   /**
    * Content of the app's own on the card, under its title and visible while
    * it is folded (a card's arguments and raw result stay behind it): called
@@ -235,14 +237,34 @@ export interface AgentUI {
   select(
     title: string,
     options: SelectOption[],
-    opts?: { message?: string; multi?: boolean; allowOther?: boolean; signal?: AbortSignal },
+    opts?: { message?: string; multi?: boolean; allowOther?: boolean; /** With `multi`: how many may be picked (default at least 1); OK waits until the count fits. */ min?: number; max?: number; signal?: AbortSignal },
   ): Promise<string[] | null>;
   /** Free text; null when dismissed. */
   input(
     title: string,
     opts?: { message?: string; placeholder?: string; multiline?: boolean; initial?: string; signal?: AbortSignal },
   ): Promise<string | null>;
+  /**
+   * Several fields in one question; resolves the values by field name (a
+   * `number` field gives a number, an empty optional field is left out), or
+   * null when dismissed. Optional: a UI without it cannot be asked for a form.
+   */
+  form?(
+    title: string,
+    fields: FormField[],
+    opts?: { message?: string; ok?: string; signal?: AbortSignal },
+  ): Promise<Record<string, string | number> | null>;
   notify(message: string, level?: "info" | "warning" | "error"): void;
+}
+
+/** One field of `AgentUI.form`. */
+export interface FormField {
+  name: string;
+  label?: string;
+  type?: "text" | "number";
+  required?: boolean;
+  placeholder?: string;
+  initial?: string | number;
 }
 
 /* ------------------------------------------------------------------ */
@@ -373,7 +395,7 @@ export interface AgentEventMap {
   /** The transcript was shortened: by a model-written summary (`summary: true`) or by eliding/dropping. */
   /** A summary of older turns is being written (by the loop, or `compact()`; no runId then). A `compaction` event follows when it replaced them. */
   compaction_start: { runId?: string };
-  compaction: { runId?: string; summary: boolean; tokensBefore: number; tokensAfter: number; droppedTurns: number; elidedResults: number };
+  compaction: { runId?: string; summary: boolean; tokensBefore: number; tokensAfter: number; droppedTurns: number; elidedResults: number; /** The summary's text, from an agent that does not keep it as its first message. */ summaryText?: string };
   /** The session was written to the workspace. */
   session_saved: { id: string };
   /**
@@ -388,6 +410,14 @@ export interface AgentEventMap {
   steered: { runId: string; messages: ChatMessage[] };
   /** `rewind(index)` dropped the messages from `index` on. */
   rewind: { index: number };
+  /**
+   * The messages changed from outside a run of this agent (an agent whose
+   * conversation lives elsewhere: see ChatAgent): the transcript is drawn
+   * again. `older`: messages were put before the first one, the view stays
+   * on what it showed; `newer`: messages were added at the end, the view
+   * follows them when it was at the end; `replace`: another set, shown from its end.
+   */
+  history: { reason: "older" | "newer" | "replace" };
   queued: { kind: "steer" | "followUp"; message: ChatMessage };
   run_end: RunResult;
 }

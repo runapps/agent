@@ -5,7 +5,7 @@
 // messages, limits, usage) and the tools declared to the model. It
 // records from the moment the chat opens a session, background runs too.
 
-import type { Agent } from "./index.js";
+import type { ChatAgent as Agent } from "./index.js";
 import { h, I } from "./dom.js";
 
 export interface DebugStrings {
@@ -166,7 +166,7 @@ export function debugPanel(opts: { t: DebugStrings; root: HTMLElement; onShow?: 
     rows.append(h("span", "ra-dmuted", "context"), ctx);
     void a.context().then((c) => { ctx.textContent = `${c.used} / ${c.window} (${((c.used / c.window) * 100).toFixed(2)}%)`; }).catch(() => { ctx.textContent = "—"; });
     const sys = pre("…", "tall");
-    void a.systemPrompt().then((p) => { sys.textContent = p; }).catch((err) => { sys.textContent = String(err); });
+    void (a.systemPrompt?.() ?? Promise.resolve("(this agent does not expose its system prompt)")).then((p) => { sys.textContent = p; }).catch((err) => { sys.textContent = String(err); });
     box.append(rows, label(t.dSystem), sys, label(`${t.dMessages} (${msgs.length})`), pre(msgs, "tall"));
     return [box];
   };
