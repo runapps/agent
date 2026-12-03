@@ -57,6 +57,7 @@ export type {
   AgentOptions,
   AgentUI,
   FormField,
+  FormValues,
   AgentUsage,
   FileStat,
   JSONSchema,

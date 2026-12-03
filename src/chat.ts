@@ -24,7 +24,7 @@ import { debugPanel } from "./debug-panel.js";
 import { CHAT_PALETTES, tokenCSS, tokenProp, type ChatPalette, type ChatVars } from "./chat-theme.js";
 // The core comes in through its entry, so a CommonJS build of the UI requires the core package instead of bundling a copy.
 import { Agent, toProvider, titleOf, UNTITLED, summaryOf, listTemplates, extractPdfText, formatPdfText, isPdf, modelAccepts } from "./index.js";
-import type { ChatAgent, FormField, ModelProvider, ModelInfo, RunAppsClientLike, ChatMessage, ContentPart, Workspace, AgentOptions, AgentUI, RunEnd, RunResult, SelectOption, SessionSummary, Skill, Tool, ToolStatus, ToolDisplay } from "./index.js";
+import type { ChatAgent, FormField, FormValues, ModelProvider, ModelInfo, RunAppsClientLike, ChatMessage, ContentPart, Workspace, AgentOptions, AgentUI, RunEnd, RunResult, SelectOption, SessionSummary, Skill, Tool, ToolStatus, ToolDisplay } from "./index.js";
 
 export interface ChatOptions extends Omit<AgentOptions, "workspace"> {
   /**
@@ -329,7 +329,7 @@ const STRINGS = {
     queued: "Queued messages", queuedN: "{n} message queued", queuedNs: "{n} messages queued", queueNext: "Next:", sendNow: "Send now (insert into the current task)", editQueued: "Edit", expand: "Show all", collapse: "Collapse", clear: "Clear queue", thinking: "Thinking…", thought: "Thought process",
     enter: "to send", newline: "new line", hintIdle: "↵ {enter} · ⇧↵ {newline}", hintNext: "Tab to use the suggestion · ↵ {enter}", hintBusy: "↵ steer · {mod}↵ follow-up · ⇧↵ {newline}", empty: "Start a conversation", history: "Chats", newChat: "New chat", clearChat: "Clear", confirmClear: "Clear this conversation? Its messages are removed; the files stay.", noSessions: "No other conversations yet", notSaved: "not saved yet",
     compacted: "Context compacted", trimmed: "Earlier conversation trimmed to fit the context", allow: "Allow", decline: "Decline", cancel: "Cancel", submit: "Submit", ok: "OK",
-    other: "Other…", typeAnswer: "Type your answer", args: "Arguments", result: "Result", error: "Error", declined: "declined", blocked: "blocked", skipped: "skipped",
+    other: "Other…", typeAnswer: "Type your answer", prev: "Back", next: "Next", skip: "Skip", swOn: "Yes", swOff: "No", args: "Arguments", result: "Result", error: "Error", declined: "declined", blocked: "blocked", skipped: "skipped",
     open: "Open in editor", stopped: "Stopped.", maxTurns: "Paused at the turn limit ({n})", retry: "Retry", messages: "messages",
     ovAttachments: "The attachments on this message are too large for the model.", ovMessage: "This message is too long for the model.", ovHistory: "This conversation has grown too long for the model.", ovTools: "The connected tools take up too much of the model's context.", ovModel: "This request does not fit the current model.",
     ovDropFiles: "Resend without attachments", ovEdit: "Edit the message", ovCompact: "Compact and continue", ovNew: "Continue in a new chat", ovToolSettings: "Tool settings", ovUseModel: "Retry with {name}", ovNoText: "The message had only attachments: type what you want to ask.", ovNoSummary: "Could not summarise the conversation; the new chat starts without it.", skill: "Skill", template: "Template",
@@ -370,7 +370,7 @@ const STRINGS = {
     queued: "排队中的消息", queuedN: "{n} 条消息排队中", queuedNs: "{n} 条消息排队中", queueNext: "下一条：", sendNow: "立即发送（插入当前任务）", editQueued: "编辑", expand: "展开", collapse: "收起", clear: "清空队列", thinking: "思考中…", thought: "思考过程",
     enter: "发送", newline: "换行", hintIdle: "↵ {enter} · ⇧↵ {newline}", hintNext: "Tab 使用建议 · ↵ {enter}", hintBusy: "↵ 插入 · {mod}↵ 排队 · ⇧↵ {newline}", empty: "开始对话", history: "会话", newChat: "新对话", clearChat: "清除", confirmClear: "清除这次对话？消息会被删除，文件保留。", noSessions: "还没有其它对话", notSaved: "尚未保存",
     compacted: "上下文已压缩", trimmed: "较早的对话已裁剪以适应上下文", allow: "允许", decline: "拒绝", cancel: "取消", submit: "提交", ok: "确定",
-    other: "其他…", typeAnswer: "请输入", args: "参数", result: "结果", error: "错误", declined: "已拒绝", blocked: "已拦截", skipped: "已跳过",
+    other: "其他…", typeAnswer: "请输入", prev: "上一题", next: "下一题", skip: "跳过", swOn: "是", swOff: "否", args: "参数", result: "结果", error: "错误", declined: "已拒绝", blocked: "已拦截", skipped: "已跳过",
     open: "在编辑器中打开", stopped: "已停止。", maxTurns: "已达最大轮数 {n}，暂停", retry: "重试", messages: "条消息",
     ovAttachments: "这条消息的附件太大，超出了模型能处理的长度。", ovMessage: "这条消息太长，超出了模型能处理的长度。", ovHistory: "这段对话太长，模型放不下了。", ovTools: "已连接的工具太多，占满了模型的上下文。", ovModel: "当前模型放不下这次请求。",
     ovDropFiles: "去掉附件后重发", ovEdit: "修改这条消息", ovCompact: "压缩后继续", ovNew: "开新对话继续", ovToolSettings: "打开工具设置", ovUseModel: "换用 {name} 重试", ovNoText: "这条消息只有附件，请输入想问的内容。", ovNoSummary: "这段对话没能生成摘要，新对话不会带上之前的内容。", skill: "Skill", template: "模板",
@@ -755,6 +755,29 @@ const CSS = tokenCSS() + `
 .ra-q .ra-form{display:flex;flex-direction:column;gap:8px;margin:2px 0 4px}
 .ra-q .ra-ff{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--ra-fg-muted)}
 .ra-q textarea.ra-field{min-height:96px;max-height:200px;resize:vertical}
+.ra-q .ra-qtabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;margin-top:-2px}
+.ra-q .ra-qtabs::-webkit-scrollbar{display:none}
+.ra-q .ra-qtab{flex:none;display:inline-flex;align-items:center;gap:4px;max-width:11em;height:24px;padding:0 9px;border-radius:12px;border:1px solid var(--ra-border);background:var(--ra-bg);font-size:12px;color:var(--ra-fg-muted)}
+.ra-q .ra-qtab>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ra-q .ra-qtab:hover{background:var(--ra-muted)}
+.ra-q .ra-qtab.done{color:var(--ra-fg)}
+.ra-q .ra-qtab.done::before{content:"\\2713";color:var(--ra-accent);font-weight:600}
+.ra-q .ra-qtab.cur{border-color:var(--ra-accent);color:var(--ra-fg)}
+.ra-q .ra-qpane{display:flex;flex-direction:column;gap:8px}
+.ra-q .ra-qq{font-size:14px;white-space:pre-wrap}
+.ra-q .ra-opt.on{border-color:var(--ra-accent)}
+.ra-q .ra-opts.bad .ra-opt{border-color:var(--ra-red)}
+.ra-q .ra-switch{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--ra-fg);cursor:pointer;align-self:flex-start}
+.ra-chat input.ra-sw{appearance:none;-webkit-appearance:none;box-sizing:border-box;position:relative;flex:none;width:34px;height:20px;margin:0;padding:0;border:0;border-radius:10px;background:color-mix(in srgb,var(--ra-fg-muted) 45%,transparent);cursor:pointer;transition:background-color .15s}
+.ra-chat input.ra-sw::before{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}
+.ra-chat input.ra-sw:checked{background:var(--ra-accent)}
+.ra-chat input.ra-sw:checked::before{transform:translateX(14px)}
+.ra-chat input.ra-sw:focus{outline:0;box-shadow:none}
+.ra-chat input.ra-sw:focus-visible{outline:2px solid var(--ra-accent);outline-offset:2px}
+.ra-q .ra-ff .ra-switch{margin-top:2px}
+.ra-q input.ra-field:is([type=date],[type=datetime-local]){min-height:32px}
+.ra-chat[data-scheme=dark] .ra-q input.ra-field:is([type=date],[type=datetime-local]){color-scheme:dark}
+.ra-chat[data-scheme=light] .ra-q input.ra-field:is([type=date],[type=datetime-local]){color-scheme:light}
 .ra-btns{display:flex;justify-content:flex-end;gap:8px}
 .ra-cbody{margin:2px 0 10px;max-height:min(60vh,560px);overflow:auto;min-width:0}
 .ra-status{font-size:14px;color:var(--ra-fg-muted);padding:4px 0}
@@ -1149,10 +1172,193 @@ function inlineUI(askArea: HTMLElement, toasts: HTMLElement, t: Strings, onChang
       queueMicrotask(() => focus?.focus());
     });
   const head = (card: HTMLElement, title: string, message?: string) => {
-    card.append(h("div", "ra-qt", title));
+    if (title) card.append(h("div", "ra-qt", title));
     if (message) card.append(h("div", "ra-qm", message));
   };
   const btn = (label: string, cls: string, onClick: () => void) => { const b = h("button", "ra-btn xs " + cls, label); b.type = "button"; b.addEventListener("click", onClick); return b; };
+
+  /**
+   * The input of a field that is not a choice: a text, number, date or date-and-time box, a text area
+   * (`textarea`, Enter makes a new line) or a switch (`boolean`). `raw` is what it holds now (a switch's
+   * state, a box's text); `boxValue` turns that into the answer.
+   */
+  const boxFor = (f: FormField, initial: string | boolean, onChange: () => void): { el: HTMLElement; focus: HTMLElement; raw: () => string | boolean } => {
+    if (f.type === "boolean") {
+      const label = h("label", "ra-switch");
+      // ra-x: not the chat's checkbox look; this one is a switch.
+      const input = h("input", "ra-x ra-sw"); input.type = "checkbox"; input.setAttribute("role", "switch"); input.name = f.name;
+      input.checked = initial === true;
+      const state = h("span", "", input.checked ? t.swOn : t.swOff);
+      input.addEventListener("change", () => { state.textContent = input.checked ? t.swOn : t.swOff; onChange(); });
+      label.append(input, state);
+      return { el: label, focus: input, raw: () => input.checked };
+    }
+    const area = f.type === "textarea";
+    const input = area ? h("textarea", "ra-field") : h("input", "ra-field");
+    if (input instanceof HTMLInputElement) {
+      input.type = f.type === "number" ? "number" : f.type === "date" ? "date" : f.type === "datetime" ? "datetime-local" : "text";
+      if (f.type === "number") input.step = "any";
+    }
+    input.name = f.name;
+    if (f.placeholder) input.placeholder = f.placeholder;
+    input.value = typeof initial === "string" ? initial : "";
+    input.addEventListener("input", () => { input.classList.remove("bad"); onChange(); });
+    return { el: input, focus: input, raw: () => input.value };
+  };
+  /** A box's answer: undefined when empty, NaN for a number that does not parse, a switch's true or false. */
+  const boxValue = (f: FormField, raw: string | boolean): string | number | boolean | undefined => {
+    if (typeof raw === "boolean") return raw;
+    const text = f.type === "textarea" ? raw.replace(/\s+$/, "") : raw.trim();
+    if (!text) return undefined;
+    return f.type === "number" ? Number(text) : text;
+  };
+  /** A field's starting value for its box: a switch's on or off, a box's text. */
+  const startOf = (f: FormField): string | boolean => (f.type === "boolean" ? f.initial === true || f.initial === "true" : f.initial !== undefined && typeof f.initial !== "boolean" ? String(f.initial) : "");
+
+  /**
+   * A form with a choice in it, asked one question at a time: tabs on top (done ones ticked, any can be
+   * gone back to), a single choice answered by a click moves on, and the last question's button sends
+   * every answer together. Keys: 1–9 pick, Enter goes on, ←/→ change question, Escape skips the lot.
+   */
+  const stepForm = (card: HTMLElement, fields: FormField[], okLabel: string | undefined, done: (v: FormValues | null) => void) => {
+    const OTHER = "__other__";
+    const n = fields.length;
+    const isChoice = (f: FormField) => !!f.options?.length;
+    // A choice must be answered unless it says otherwise; a box only when it says so (as in the plain form).
+    const required = (f: FormField) => (isChoice(f) ? f.required !== false : !!f.required);
+    const state = fields.map((f) => ({ picked: [] as string[], other: "", raw: startOf(f) }));
+    /** A question's answer now; undefined when it has none. */
+    const valueOf = (i: number): string | number | boolean | string[] | undefined => {
+      const f = fields[i]!, s = state[i]!;
+      if (isChoice(f)) {
+        const vals = s.picked.map((v) => (v === OTHER ? s.other.trim() : v)).filter(Boolean);
+        return vals.length ? (f.multi ? vals : vals[0]) : undefined;
+      }
+      return boxValue(f, s.raw);
+    };
+    const valid = (i: number) => {
+      const v = valueOf(i);
+      if (typeof v === "number" && !Number.isFinite(v)) return false;
+      // "Other" picked with nothing typed is not an answer.
+      if (state[i]!.picked.includes(OTHER) && !state[i]!.other.trim()) return false;
+      return v !== undefined || !required(fields[i]!);
+    };
+    let cur = 0;
+    const tabs = h("div", "ra-qtabs");
+    const tabEls = fields.map((f, i) => {
+      const b = h("button", "ra-qtab"); b.type = "button";
+      const label = f.label ?? f.name;
+      b.append(h("span", "", label)); b.title = label;
+      b.addEventListener("click", () => go(i));
+      tabs.append(b);
+      return b;
+    });
+    const pane = h("div", "ra-qpane");
+    const row = h("div", "ra-btns");
+    const prevBtn = btn(t.prev, "ghost", () => go(cur - 1));
+    const nextBtn = btn(t.next, "solid", () => next());
+    row.append(btn(t.skip, "ghost", () => done(null)), prevBtn, nextBtn);
+    if (n > 1) card.append(tabs);
+    card.append(pane, row);
+
+    const sync = () => {
+      tabEls.forEach((b, i) => { b.classList.toggle("cur", i === cur); b.classList.toggle("done", valueOf(i) !== undefined && valid(i)); });
+      prevBtn.style.display = cur > 0 ? "" : "none";
+      nextBtn.textContent = cur === n - 1 ? okLabel ?? t.submit : t.next;
+      pane.querySelectorAll(".bad").forEach((e) => e.classList.remove("bad"));
+    };
+    const flag = () => {
+      const s = state[cur]!;
+      const target = s.picked.includes(OTHER) ? pane.querySelector<HTMLElement>("input.ra-field") : pane.querySelector<HTMLElement>(".ra-opts,.ra-field");
+      target?.classList.add("bad");
+      if (target instanceof HTMLInputElement) target.focus();
+    };
+    const go = (i: number) => {
+      if (i < 0 || i >= n || i === cur) return;
+      cur = i;
+      render();
+      tabEls[i]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    };
+    const next = () => {
+      if (!valid(cur)) { flag(); return; }
+      if (cur < n - 1) { go(cur + 1); return; }
+      const first = fields.findIndex((_, k) => !valid(k));
+      if (first >= 0) { go(first); flag(); return; }
+      const out: FormValues = {};
+      fields.forEach((f, k) => { const v = valueOf(k); if (v !== undefined) out[f.name] = v; });
+      done(out);
+    };
+    const optionText = (o: SelectOption) => { const text = h("div"); text.append(h("span", "", o.label ?? o.value)); if (o.description) text.append(h("small", "", o.description)); return text; };
+
+    const render = () => {
+      pane.replaceChildren();
+      const f = fields[cur]!, s = state[cur]!;
+      pane.append(h("div", "ra-qq", (f.label ?? f.name) + (required(f) && !isChoice(f) && f.type !== "boolean" ? " *" : "")));
+      let focus: HTMLElement | null = null;
+      if (isChoice(f) && !f.multi && !f.allowOther) {
+        // A single choice: a click answers and moves on.
+        const list = h("div", "ra-opts");
+        for (const o of f.options!) {
+          const b = h("button", "ra-opt"); b.type = "button";
+          if (s.picked[0] === o.value) { b.classList.add("on"); focus = b; }
+          b.append(optionText(o));
+          b.addEventListener("click", () => { s.picked = [o.value]; sync(); next(); });
+          list.append(b);
+        }
+        pane.append(list);
+        focus ??= list.querySelector("button");
+      } else if (isChoice(f)) {
+        const list = h("div", "ra-opts");
+        const name = "ra_" + Math.random().toString(36).slice(2, 8);
+        const inputs: HTMLInputElement[] = [];
+        const read = () => { s.picked = inputs.filter((x) => x.checked).map((x) => x.value); sync(); };
+        const all: SelectOption[] = f.allowOther ? [...f.options!, { value: OTHER, label: t.other }] : f.options!;
+        for (const o of all) {
+          const label = h("label", "ra-opt");
+          const input = h("input"); input.type = f.multi ? "checkbox" : "radio"; input.name = name; input.value = o.value;
+          input.checked = s.picked.includes(o.value);
+          input.addEventListener("change", read);
+          inputs.push(input);
+          label.append(input, optionText(o));
+          list.append(label);
+        }
+        pane.append(list);
+        if (f.allowOther) {
+          const other = h("input", "ra-field"); other.type = "text"; other.placeholder = t.typeAnswer; other.value = s.other;
+          other.addEventListener("focus", () => { const o = inputs.find((x) => x.value === OTHER); if (o && !o.checked) { o.checked = true; read(); } });
+          other.addEventListener("input", () => { s.other = other.value; sync(); });
+          pane.append(other);
+        }
+        focus = inputs.find((x) => x.checked) ?? inputs[0] ?? null;
+      } else {
+        const box: ReturnType<typeof boxFor> = boxFor(f, s.raw, () => { s.raw = box.raw(); sync(); });
+        pane.append(box.el);
+        focus = box.focus;
+      }
+      sync();
+      if (card.isConnected) queueMicrotask(() => focus?.focus());
+    };
+
+    card.addEventListener("keydown", (ev) => {
+      const e = ev as KeyboardEvent;
+      if (e.isComposing) return;
+      const target = e.target as HTMLElement;
+      // In a text area Enter is a new line and Cmd/Ctrl+Enter goes on; elsewhere Enter goes on (on a button it is that button's click).
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); next(); return; }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (target instanceof HTMLTextAreaElement) return;
+      if (e.key === "Enter") { if (!(target instanceof HTMLButtonElement)) { e.preventDefault(); next(); } return; }
+      // In a text box every key is the box's; on a radio or checkbox the arrows are its own (they move the pick).
+      const onInput = target instanceof HTMLInputElement;
+      if (onInput && target.type !== "radio" && target.type !== "checkbox") return;
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") { if (!onInput) { e.preventDefault(); go(cur + (e.key === "ArrowLeft" ? -1 : 1)); } return; }
+      if (/^[1-9]$/.test(e.key)) {
+        const opt = pane.querySelectorAll<HTMLElement>(".ra-opt")[Number(e.key) - 1];
+        if (opt) { e.preventDefault(); opt.click(); }
+      }
+    });
+    render();
+  };
 
   return {
     confirm: (title, message, opts = {}) => open<boolean>((card, done) => {
@@ -1218,32 +1424,38 @@ function inlineUI(askArea: HTMLElement, toasts: HTMLElement, t: Strings, onChang
       card.append(row);
     }, null, opts.signal),
 
-    form: (title, fields: FormField[], opts = {}) => open<Record<string, string | number> | null>((card, done) => {
+    form: (title, fields: FormField[], opts = {}) => open<FormValues | null>((card, done) => {
       head(card, title, opts.message);
+      // With a choice in it: one question at a time.
+      if (fields.some((f) => f.options?.length)) { stepForm(card, fields, opts.ok, done); return; }
       const box = h("div", "ra-form");
       const inputs = fields.map((f) => {
-        const label = h("label", "ra-ff");
-        label.append(h("span", "", (f.label ?? f.name) + (f.required ? " *" : "")));
-        const input = h("input", "ra-field"); input.type = f.type === "number" ? "number" : "text"; input.name = f.name;
-        if (f.type === "number") input.step = "any";
-        if (f.placeholder) input.placeholder = f.placeholder;
-        if (f.initial !== undefined) input.value = String(f.initial);
-        label.append(input);
+        // A switch's label is beside it, a box's above it.
+        const label = h(f.type === "boolean" ? "div" : "label", "ra-ff");
+        label.append(h("span", "", (f.label ?? f.name) + (f.required && f.type !== "boolean" ? " *" : "")));
+        const field = boxFor(f, startOf(f), () => undefined);
+        label.append(field.el);
         box.append(label);
-        return { f, input };
+        return { f, field };
       });
       const submit = () => {
-        const out: Record<string, string | number> = {};
-        for (const { f, input } of inputs) {
-          const raw = input.value.trim();
-          const bad = (!raw && f.required) || (!!raw && f.type === "number" && !Number.isFinite(Number(raw)));
-          input.classList.toggle("bad", bad);
-          if (bad) { input.focus(); return; }
-          if (raw) out[f.name] = f.type === "number" ? Number(raw) : raw;
+        const out: FormValues = {};
+        for (const { f, field } of inputs) {
+          const v = boxValue(f, field.raw());
+          const bad = (v === undefined && !!f.required) || (typeof v === "number" && !Number.isFinite(v));
+          field.focus.classList.toggle("bad", bad);
+          if (bad) { field.focus.focus(); return; }
+          if (v !== undefined) out[f.name] = v;
         }
         done(out);
       };
-      box.addEventListener("keydown", (ev) => { const e = ev as KeyboardEvent; if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submit(); } });
+      box.addEventListener("keydown", (ev) => {
+        const e = ev as KeyboardEvent;
+        if (e.key !== "Enter" || e.isComposing) return;
+        // In a text area Enter is a new line; Cmd/Ctrl+Enter sends.
+        if (e.target instanceof HTMLTextAreaElement && !e.metaKey && !e.ctrlKey) return;
+        e.preventDefault(); submit();
+      });
       card.append(box);
       const row = h("div", "ra-btns");
       row.append(btn(t.cancel, "ghost", () => done(null)), btn(opts.ok ?? t.submit, "solid", submit));
@@ -1583,6 +1795,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     confirm: async (title, message, o) => ((await whenCurrent(id, o?.signal)) ? ui.confirm(title, message, o?.permission && permShown && !o.always ? { ...o, always: { label: t.permAlways, onChoose: () => setPerm("auto") } } : o) : false),
     select: async (title, options, o) => ((await whenCurrent(id, o?.signal)) ? ui.select(title, options, o) : null),
     input: async (title, o) => ((await whenCurrent(id, o?.signal)) ? ui.input(title, o) : null),
+    form: async (title, fields, o) => ((await whenCurrent(id, o?.signal)) && ui.form ? ui.form(title, fields, o) : null),
     notify: (m, l) => ui.notify(m, l),
   });
   /** Whether rewinding may restore files: only a directory of the session's own, kept in IndexedDB (not a folder on disk, not shared). */

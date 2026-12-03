@@ -253,18 +253,41 @@ export interface AgentUI {
     title: string,
     fields: FormField[],
     opts?: { message?: string; ok?: string; signal?: AbortSignal },
-  ): Promise<Record<string, string | number> | null>;
+  ): Promise<FormValues | null>;
   notify(message: string, level?: "info" | "warning" | "error"): void;
 }
 
-/** One field of `AgentUI.form`. */
+/**
+ * What `AgentUI.form` resolves: a value per answered field — a number for a `number` field, true or false
+ * for a `boolean` one, `YYYY-MM-DD` for a `date`, `YYYY-MM-DDTHH:mm` for a `datetime`, the picked values
+ * for a `multi` choice, text for the rest.
+ */
+export type FormValues = Record<string, string | number | boolean | string[]>;
+
+/**
+ * One field of `AgentUI.form`. A field with `options` is a choice question
+ * (answered by default; `required: false` lets it go unanswered); one without
+ * is a text or number box. In the built-in chat a form with a choice in it is
+ * asked one question at a time.
+ */
 export interface FormField {
   name: string;
   label?: string;
-  type?: "text" | "number";
+  /**
+   * The input when there are no `options`: a one-line box (`text`, the default), `number`, `textarea`
+   * (several lines), `date`, `datetime` (date and time) or `boolean` (a switch, always answered).
+   */
+  type?: "text" | "number" | "textarea" | "date" | "datetime" | "boolean";
   required?: boolean;
   placeholder?: string;
-  initial?: string | number;
+  /** The starting value: text, a number, a date as `YYYY-MM-DD`, or true / false for a switch. */
+  initial?: string | number | boolean;
+  /** The choices; the answer is the picked option's `value`. */
+  options?: SelectOption[];
+  /** Several may be picked (a choice only): the answer is an array. */
+  multi?: boolean;
+  /** Adds "Other…" with a box for the user's own answer (a choice only). */
+  allowOther?: boolean;
 }
 
 /* ------------------------------------------------------------------ */

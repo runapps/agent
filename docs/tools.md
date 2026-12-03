@@ -243,7 +243,7 @@ In `renderChat` the globe in the composer's toolbar switches them for the user (
 
 | Tool | | Option |
 |---|---|---|
-| `ask_user` | One to three questions to the user, with options or free text, when a request is unclear. | `askUser: false` removes it |
+| `ask_user` | One to four questions to the user, with options or free text, when a request is unclear; several are asked together in one form when the UI has `form`. | `askUser: false` removes it |
 | `run_js` | JavaScript the model writes, run in a Worker: no DOM, no network, a captured console, and `tools` for the agent's other tools ([below](#calling-tools-from-run_js)). The model computes, parses and transforms data with it instead of guessing, and runs skills' scripts. Stopping the run ends the worker, even one stuck in a loop. | `sandbox: false`, or `{ timeoutMs, network, maxToolCalls, maxCodeChars }` |
 | `list_files` | Files under a folder, with sizes. | with a workspace |
 | `read_file` | A file, 2000 lines / 50 KB per call, `offset` and `limit` to continue; a PDF as text; a picture shown to a model that sees pictures. | |

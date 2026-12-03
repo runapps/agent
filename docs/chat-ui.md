@@ -334,7 +334,12 @@ What the chat relies on:
   `replyActions.delete: false` without `remove`, `clearButton: false` (and no `/new` in `commands`) without `clear`.
 - **Dialogs**: the host's agent asks through its own `ui`; pass it `chat.ui` to ask in the cards above the composer.
   Besides `confirm`, `select` (now with `min` / `max` for several choices) and `input`, the built-in UIs have
-  `form(title, fields)` for several fields at once.
+  `form(title, fields)` for several fields at once. A field with `options` is a choice (`multi` for several,
+  `allowOther` for the user's own answer; answered unless `required: false`); a field without is a box by its
+  `type`: `text` (the default), `number`, `textarea` (several lines; Enter is a new line, Cmd/Ctrl+Enter goes
+  on), `date` (`YYYY-MM-DD`), `datetime` (`YYYY-MM-DDTHH:mm`) or `boolean` (a switch, always true or false).
+  A form with a choice in it is asked one question at a time — tabs to go back, the answers sent together at
+  the end — and a `multi` choice's value is an array.
 
 Two things exist for an agent whose messages change outside its own runs:
 

@@ -3,7 +3,7 @@
 // itself and passes it to the agent.
 
 import { defineTool } from "./tool.js";
-import type { AgentUI, SelectOption, Tool } from "./types.js";
+import type { AgentUI, FormField, FormValues, SelectOption, Tool } from "./types.js";
 
 function isZh(): boolean {
   if (typeof document === "undefined") return false;
@@ -143,26 +143,84 @@ export function domUI(): AgentUI {
     async form(title, fields, opts = {}) {
       const zh = isZh();
       const v = await openDialog((d, done) => {
-        d.append(el("div", "font-weight:600;font-size:15px;margin-bottom:6px", title));
+        if (title) d.append(el("div", "font-weight:600;font-size:15px;margin-bottom:6px", title));
         if (opts.message) d.append(el("div", "white-space:pre-wrap;opacity:.8;font-size:13px;margin-bottom:10px", opts.message));
-        const inputs = fields.map((f) => {
-          const label = el("label", "display:block;font-size:13px;margin:8px 0");
-          label.append(el("div", "opacity:.8;margin-bottom:4px", (f.label ?? f.name) + (f.required ? " *" : "")));
-          const input = el("input", "font:inherit;padding:8px 10px;border:1px solid rgba(127,127,127,.35);border-radius:8px;background:transparent;color:inherit;width:100%;box-sizing:border-box");
-          input.type = f.type === "number" ? "number" : "text";
-          if (f.type === "number") input.step = "any";
-          if (f.placeholder) input.placeholder = f.placeholder;
-          if (f.initial !== undefined) input.value = String(f.initial);
-          label.append(input);
-          d.append(label);
-          return { f, input };
+        // Every field one under the other (a choice as its list of options); the dialog scrolls when they do not fit.
+        d.style.maxHeight = "calc(100vh - 48px)";
+        d.style.overflowY = "auto";
+        const fieldStyle = "font:inherit;padding:8px 10px;border:1px solid rgba(127,127,127,.35);border-radius:8px;background:transparent;color:inherit;width:100%;box-sizing:border-box";
+        const BAD = Symbol("bad");
+        type Answer = string | number | boolean | string[] | undefined | typeof BAD;
+        const readers = fields.map((f) => {
+          const choice = !!f.options?.length;
+          const required = choice ? f.required !== false : !!f.required && f.type !== "boolean";
+          const wrap = el(choice ? "div" : "label", "display:block;font-size:13px;margin:10px 0");
+          wrap.append(el("div", "opacity:.8;margin-bottom:4px", (f.label ?? f.name) + (required ? " *" : "")));
+          d.append(wrap);
+          if (f.type === "boolean" && !choice) {
+            // A switch (a checkbox here): always answered, true or false.
+            const row = el("label", "display:flex;gap:8px;align-items:center;cursor:pointer");
+            const input = el("input");
+            input.type = "checkbox";
+            input.checked = f.initial === true || f.initial === "true";
+            row.append(input, el("span", "", zh ? "是" : "Yes"));
+            wrap.append(row);
+            return { focus: input, read: (): Answer => input.checked };
+          }
+          if (!choice) {
+            const area = f.type === "textarea";
+            const input = area ? el("textarea", fieldStyle + ";min-height:80px;resize:vertical") : el("input", fieldStyle);
+            if (input instanceof HTMLInputElement) {
+              input.type = f.type === "number" ? "number" : f.type === "date" ? "date" : f.type === "datetime" ? "datetime-local" : "text";
+              if (f.type === "number") input.step = "any";
+            }
+            if (f.placeholder) input.placeholder = f.placeholder;
+            if (f.initial !== undefined && typeof f.initial !== "boolean") input.value = String(f.initial);
+            wrap.append(input);
+            /** The value, undefined when empty, or BAD when it does not do. */
+            return { focus: input, read: (): Answer => {
+              const raw = area ? input.value.replace(/\s+$/, "") : input.value.trim();
+              if (!raw) return required ? BAD : undefined;
+              if (f.type === "number") return Number.isFinite(Number(raw)) ? Number(raw) : BAD;
+              return raw;
+            } };
+          }
+          const name = "ra_frm_" + Math.random().toString(36).slice(2, 8);
+          const inputs: HTMLInputElement[] = [];
+          const add = (value: string, label: string, description?: string) => {
+            const row = el("label", "display:flex;gap:8px;align-items:flex-start;padding:6px 10px;border:1px solid rgba(127,127,127,.3);border-radius:8px;cursor:pointer;margin-top:4px");
+            const input = el("input", "margin-top:3px");
+            input.type = f.multi ? "checkbox" : "radio"; input.name = name; input.value = value;
+            inputs.push(input);
+            const text = el("div");
+            text.append(el("div", "", label));
+            if (description) text.append(el("div", "opacity:.7;font-size:12px", description));
+            row.append(input, text);
+            wrap.append(row);
+          };
+          for (const o of f.options!) add(o.value, o.label ?? o.value, o.description);
+          let other: HTMLInputElement | null = null;
+          if (f.allowOther) {
+            add("__other__", zh ? "其他…" : "Other…");
+            other = el("input", fieldStyle + ";margin-top:4px");
+            other.placeholder = zh ? "请输入" : "Type your answer";
+            other.addEventListener("focus", () => { const o = inputs.find((i) => i.value === "__other__"); if (o) o.checked = true; });
+            wrap.append(other);
+          }
+          return { focus: inputs[0]!, read: (): Answer => {
+            const checked = inputs.filter((i) => i.checked);
+            if (checked.some((i) => i.value === "__other__") && !other?.value.trim()) return BAD;
+            const vals = checked.map((i) => (i.value === "__other__" ? other!.value.trim() : i.value));
+            if (!vals.length) return required ? BAD : undefined;
+            return f.multi ? vals : vals[0];
+          } };
         });
         const submit = () => {
-          const out: Record<string, string | number> = {};
-          for (const { f, input } of inputs) {
-            const raw = input.value.trim();
-            if ((!raw && f.required) || (raw && f.type === "number" && !Number.isFinite(Number(raw)))) { input.focus(); return; }
-            if (raw) out[f.name] = f.type === "number" ? Number(raw) : raw;
+          const out: FormValues = {};
+          for (let i = 0; i < fields.length; i++) {
+            const v = readers[i]!.read();
+            if (v === BAD) { readers[i]!.focus.focus(); return; }
+            if (v !== undefined) out[fields[i]!.name] = v;
           }
           done(out);
         };
@@ -172,9 +230,9 @@ export function domUI(): AgentUI {
           button(opts.ok ?? (zh ? "确定" : "OK"), true, false, submit),
         );
         d.append(row);
-        queueMicrotask(() => inputs[0]?.input.focus());
+        queueMicrotask(() => readers[0]?.focus.focus());
       }, opts.signal, null);
-      return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, string | number>) : null;
+      return v && typeof v === "object" && !Array.isArray(v) ? (v as FormValues) : null;
     },
 
     notify(message, level = "info") {
@@ -210,21 +268,21 @@ interface Question {
   multi?: boolean;
 }
 
-/** The `ask_user` tool: up to three questions, each with options or free text. */
+/** The `ask_user` tool: up to four questions, each with options or free text, asked together in one form when the UI has forms. */
 export function askUserTool(): Tool {
   return defineTool<{ questions: Question[] }>({
     name: "ask_user",
     // The model asks, between its steps; code in the middle of a run does not.
     callableFromCode: false,
     description:
-      "Ask the user one to three questions when the request is genuinely ambiguous and the answer changes what you would do. Give 2–5 short options when there are natural choices (allow_other adds a free-text choice); leave options out for a free-text answer. Do not ask what you can reasonably decide yourself.",
+      "Ask the user one to four questions when the request is genuinely ambiguous and the answer changes what you would do. Put everything you need to know in one call (they are asked together), not one question per call. Give 2–5 short options when there are natural choices (allow_other adds a free-text choice); leave options out for a free-text answer. Do not ask what you can reasonably decide yourself.",
     parameters: {
       type: "object",
       properties: {
         questions: {
           type: "array",
           minItems: 1,
-          maxItems: 3,
+          maxItems: 4,
           items: {
             type: "object",
             properties: {
@@ -253,7 +311,17 @@ export function askUserTool(): Tool {
     },
     async execute({ questions }, ctx) {
       const answers: Array<{ question: string; answer: string | string[] | null }> = [];
-      for (const q of questions) {
+      if (ctx.ui.form && questions.length > 1) {
+        // Several: one form, every question on one card, the answers sent together (one question is asked as before).
+        const fields: FormField[] = questions.map((q, i) => q.options && q.options.length
+          ? { name: `q${i + 1}`, label: q.question, options: q.options.map((o) => ({ value: o.label, label: o.label, description: o.description })), multi: !!q.multi, allowOther: q.allow_other !== false }
+          : { name: `q${i + 1}`, label: q.question, required: true });
+        const values = await ctx.ui.form("", fields, { signal: ctx.signal });
+        questions.forEach((q, i) => {
+          const v = values?.[`q${i + 1}`];
+          answers.push({ question: q.question, answer: v === undefined ? null : Array.isArray(v) ? v : String(v) });
+        });
+      } else for (const q of questions) {
         ctx.signal.throwIfAborted();
         let answer: string | string[] | null;
         if (q.options && q.options.length) {
