@@ -76,7 +76,7 @@ const exportReport = defineTool({
 | `{ content, details }` | `content` only; `details` stays for your app (in the `tool_end` event) |
 | `undefined`, `null`, `""` | `"OK"` |
 
-Results longer than `maxResultChars` (default 32 000 characters) are cut, with a note saying so. A thrown error is sent to the model as an error result.
+Results longer than `maxResultChars` (default 120 000 characters) are cut, with a note saying so. What each request carries is shorter: a result over 20 000 characters goes as its head and tail, a result from before the latest user message over 2 000 characters goes as a one-line notice, and while a request is over 60 % of the model's window the run's older results get the notice too (all but the newest four). The conversation keeps them whole, and the built-in `recall_result` tool reads any of them again, from an offset or only the lines containing a text. A thrown error is sent to the model as an error result.
 
 A tool message can only carry text in the OpenAI format, so pictures (and audio or video) a tool returns go to the model in a user message right after the batch's results, each labelled with the call it came from. Only the latest two batches' pictures are sent again on later turns — each costs thousands of tokens; older ones are replaced by a note telling the model to call the tool again for the current state.
 

@@ -132,7 +132,7 @@ export interface ToolDefinition<A = Record<string, unknown>> {
    * with no text, the run goes on as usual.
    */
   endsRun?: boolean;
-  /** Longest result sent to the model, in characters (default 32 000). */
+  /** Longest result kept in the conversation, in characters (default 120 000); a request carries at most 20 000 of it, recall_result reads the rest. */
   maxResultChars?: number;
   /** `false`: the model may call it, code in `run_js` may not (`tools.x()` says so). Default: both. */
   callableFromCode?: boolean;

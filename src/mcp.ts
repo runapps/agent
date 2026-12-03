@@ -35,7 +35,7 @@ export interface MCPOptions {
   timeoutMs?: number;
   /** Most tools taken from the server (default 64). */
   maxTools?: number;
-  /** Longest tool result sent to the model, in characters (default 32 000). */
+  /** Longest tool result kept in the conversation, in characters (default 120 000). */
   maxResultChars?: number;
   /** Your own fetch (a proxy, tests). */
   fetch?: typeof fetch;

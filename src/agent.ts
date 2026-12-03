@@ -15,6 +15,7 @@ import { validateSchema } from "./json-schema.js";
 import { sandboxTool } from "./sandbox.js";
 import { webTools as loadWebTools } from "./web-tools.js";
 import { DEFAULT_MAX_RESULT_CHARS, normalizeResult, textOf, toChatTool, truncate } from "./tool.js";
+import { needsRecall, RECALL_TOOL, recallTool, shapeResults } from "./results.js";
 import type {
   AgentEventMap,
   AgentEventName,
@@ -189,6 +190,7 @@ export class Agent {
   /** The platform's web tools, loaded the first time they are offered. */
   private webCache: Promise<Tool[]> | null = null;
   private history: ChatMessage[] = [];
+  private recall: Tool | null = null;
   private committed = 0;
   private droppedTurns = 0;
   private _usage: AgentUsage = emptyUsage();
@@ -663,7 +665,7 @@ export class Agent {
         const params: ChatCompletionParams = {
           ...(this.opts.extra ?? {}),
           model: this.opts.model ?? "",
-          messages: [{ role: "system", content: system }, ...this.toWireHistory(await this.mediaSupport())],
+          messages: [{ role: "system", content: system }, ...this.toWireHistory(await this.mediaSupport(), Math.floor(window * 0.6), fixed)],
           max_tokens: maxTokens,
         };
         if (!params.model) delete (params as Partial<ChatCompletionParams>).model;
@@ -800,10 +802,12 @@ export class Agent {
     this.emit("steered", { runId, messages: steer });
   }
 
-  private toWireHistory(media: Partial<Record<InputKind, boolean | undefined>> = {}): ChatMessage[] {
+  /** `budget`: tokens a request should stay under (tool results are left out to get there, see results.ts); 0 for none. */
+  private toWireHistory(media: Partial<Record<InputKind, boolean | undefined>> = {}, budget = 0, system?: string): ChatMessage[] {
     let lastUser = -1;
     for (let i = this.history.length - 1; i >= 0; i--) if (this.history[i]!.role === "user") { lastUser = i; break; }
-    return withoutMedia(moveToolImages(this.history.map((m, i) => toWire(m, i < lastUser))), media, this.opts.model);
+    const wire = shapeResults(this.history.map((m, i) => toWire(m, i < lastUser)), budget, system);
+    return withoutMedia(moveToolImages(wire), media, this.opts.model);
   }
 
   /** What the model in use takes besides text (undefined: not known — then it is sent). */
@@ -825,6 +829,8 @@ export class Agent {
   /** The tools offered this turn: `vision` tools only while the model is known to take pictures, the web tools while they are on. */
   private async activeTools(): Promise<Tool[]> {
     let tools = this.tools;
+    // recall_result once a result could have been shortened in what is sent (results.ts)
+    if (needsRecall(this.history) && !tools.some((t) => t.name === RECALL_TOOL)) tools = [...tools, (this.recall ??= recallTool(() => this.history))];
     if (tools.some((t) => t.vision)) {
       const sees = await this.accepts("image");
       tools = tools.filter((t) => !t.vision || sees === true);

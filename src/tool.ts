@@ -6,7 +6,8 @@ import type { ChatTool, ContentPart } from "./llm.js";
 import type { JSONSchema, Tool, ToolDefinition, ToolResultValue } from "./types.js";
 
 const NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
-export const DEFAULT_MAX_RESULT_CHARS = 32_000;
+// What the conversation keeps of a result; what each request carries of it is cut shorter (results.ts).
+export const DEFAULT_MAX_RESULT_CHARS = 120_000;
 
 /**
  * Declares a tool. Checks the name and fills in an empty-object schema
