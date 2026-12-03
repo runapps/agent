@@ -17,7 +17,12 @@ export interface ModelInfo {
   max_input_tokens?: number;
   /** Most tokens one reply may have. */
   max_tokens?: number;
-  /** Request options the model takes; `inputs.reasoning_effort.enum` lists its thinking levels. */
+  /**
+   * The model's request body as JSON Schema (RunApps' `/v1/models`);
+   * `properties.reasoning_effort.enum` lists its thinking levels.
+   */
+  input_schema?: { properties?: Record<string, { enum?: unknown[]; default?: unknown } | boolean> };
+  /** @deprecated The old form of `input_schema`, read when a model has none. */
   options?: { inputs?: Record<string, { enum?: unknown[]; default?: unknown }> };
   /** What the model takes as input: `["text", "image"]`, also `"video"`, `"audio"` (RunApps' `/v1/models`). */
   input_modalities?: string[];

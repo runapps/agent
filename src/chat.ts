@@ -2750,9 +2750,10 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   if (!hasSettings) setBtn.style.display = "none";
   type CatModel = ModelInfo;
   let modelsCache: CatModel[] | null = null;
-  /** The thinking levels a model offers (`options.inputs.reasoning_effort`), or null when it has none. */
+  /** The thinking levels a model offers (its input_schema's `reasoning_effort`, else the old `options.inputs`), or null when it has none. */
   const effortOf = (m: CatModel | undefined): { levels: string[]; def?: string } | null => {
-    const f = m?.options?.inputs?.reasoning_effort;
+    const p = m?.input_schema?.properties?.reasoning_effort;
+    const f = p && typeof p === "object" ? p : m?.input_schema?.properties ? undefined : m?.options?.inputs?.reasoning_effort;
     if (!f) return null;
     const levels = (f.enum ?? []).filter((v): v is string => typeof v === "string");
     return levels.length ? { levels, def: typeof f.default === "string" ? f.default : undefined } : null;
