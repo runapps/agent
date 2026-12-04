@@ -371,6 +371,8 @@ export interface AgentUsage {
   completion_tokens: number;
   /** Model calls made (turns), including retries that returned usage. */
   calls: number;
+  /** Of prompt_tokens, those the provider read from its prompt cache (usage.prompt_tokens_details.cached_tokens), when it says. */
+  cached_tokens?: number;
 }
 
 export interface RunResult {

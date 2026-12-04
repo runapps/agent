@@ -24,7 +24,7 @@ import { debugPanel } from "./debug-panel.js";
 import { CHAT_PALETTES, tokenCSS, tokenProp, type ChatPalette, type ChatVars } from "./chat-theme.js";
 // The core comes in through its entry, so a CommonJS build of the UI requires the core package instead of bundling a copy.
 import { Agent, toProvider, titleOf, UNTITLED, summaryOf, listTemplates, extractPdfText, formatPdfText, isPdf, modelAccepts } from "./index.js";
-import type { ChatAgent, FormField, FormValues, ModelProvider, ModelInfo, RunAppsClientLike, ChatMessage, ContentPart, Workspace, AgentOptions, AgentUI, RunEnd, RunResult, SelectOption, SessionSummary, Skill, Tool, ToolStatus, ToolDisplay } from "./index.js";
+import type { AgentUsage, ChatAgent, FormField, FormValues, ModelProvider, ModelInfo, RunAppsClientLike, ChatMessage, ContentPart, Workspace, AgentOptions, AgentUI, RunEnd, RunResult, SelectOption, SessionSummary, Skill, Tool, ToolStatus, ToolDisplay } from "./index.js";
 
 export interface ChatOptions extends Omit<AgentOptions, "workspace"> {
   /**
@@ -341,7 +341,7 @@ const STRINGS = {
     runCode: "Run code", ingRead: "Reading", ingList: "Listing", ingSearch: "Searching", ingWrite: "Writing", ingEdit: "Editing", ingDelete: "Deleting", ingRun: "Running code", ingAsk: "Asking you", ingOther: "Running", current: "Current", jumpEnd: "Jump to the latest",
     sTabModel: "Model", sTabContext: "Context", sCompact: "When the context is nearly full", sCompactSummary: "Summarise older turns (one extra model call)", sCompactTrim: "Only trim: drop old tool results, then the oldest turns", sCompactAt: "Start when fewer tokens than this are left", sKeepRecent: "Keep this many of the newest tokens word for word", sDefaultN: "Default ({n})", sCompactNote: "{model}: starts with {at} tokens left and keeps about {keep} word for word (capped at 20% / 40% of its {window} window)", sCompactNoteTrim: "{model}: trims with fewer than {at} tokens left (capped at 20% of its {window} window)", autoTrim: "Auto-trim", debug: "Debug", dCalls: "Calls", dRequests: "Requests", dEvents: "Events", dContext: "Context", dTools: "Tools", dClear: "Clear the record", dFilter: "Filter by type",
     dNoCalls: "No tool calls yet.", dNoRequests: "No model requests yet. Each call to the model is listed here with what was sent and what came back.", dNoEvents: "No events yet.",
-    dSystem: "System prompt", dMessages: "Messages sent to the model", dPayload: "Request", dResponse: "Response", dRun: "Run", dTurn: "Turn {n}", sent: "sent", justNow: "Just now", minutesAgo: "{n} min ago", hoursAgo: "{n} h ago", context: "context", copy: "Copy", copied: "Copied", rewind: "Rewind to here", rewindTitle: "Rewind to this message", regen: "Answer again", regenTitle: "Answer this question again", regenMsg: "This answer and what follows are dropped and the question is sent again.", delTurn: "Delete", delTurnTitle: "Delete this question and its answer?", delTurnMsg: "They are removed from the conversation; files stay as they are.", replyCost: "Cost: {cost}", replyUsage: "{in} in · {out} out · {calls} calls",
+    dSystem: "System prompt", dMessages: "Messages sent to the model", dPayload: "Request", dResponse: "Response", dRun: "Run", dTurn: "Turn {n}", sent: "sent", justNow: "Just now", minutesAgo: "{n} min ago", hoursAgo: "{n} h ago", context: "context", copy: "Copy", copied: "Copied", rewind: "Rewind to here", rewindTitle: "Rewind to this message", regen: "Answer again", regenTitle: "Answer this question again", regenMsg: "This answer and what follows are dropped and the question is sent again.", delTurn: "Delete", delTurnTitle: "Delete this question and its answer?", delTurnMsg: "They are removed from the conversation; files stay as they are.", replyCost: "Cost: {cost}", replyUsage: "{in} in · {out} out · {calls} calls", replyCache: "cache hit {p}%", replyCached: " ({n} from cache)",
     older: "Load earlier messages", olderBusy: "Wait for the reply to finish, then load earlier messages.",
     rewindMsg: "The conversation after it is dropped and the message goes back into the composer.", rewindFiles: "Also restore the directory's files to that moment", rewindGone: "This message is no longer in the conversation.", rewindSnapshot: "{n} files ({size}) as they were at {time}", rewindPartial: "Files over 2 MB were not in the snapshot and stay as they are.", rewindGoneFile: "{path} is no longer in the directory.",
     running: "running", waitingAnswer: "waiting for your answer", finished: "finished", bgLimit: "{n} conversations are already running in the background; stop one before switching away from this one.",
@@ -382,7 +382,7 @@ const STRINGS = {
     runCode: "运行代码", ingRead: "正在读取", ingList: "正在查看", ingSearch: "正在搜索", ingWrite: "正在写入", ingEdit: "正在修改", ingDelete: "正在删除", ingRun: "正在运行代码", ingAsk: "正在询问你", ingOther: "正在执行", current: "当前", jumpEnd: "回到最新",
     sTabModel: "模型", sTabContext: "上下文", sCompact: "上下文快满时", sCompactSummary: "把较早的对话写成摘要（多一次模型调用）", sCompactTrim: "只裁剪：先删旧的工具结果，再删最早的对话", sCompactAt: "剩余少于多少 tokens 时开始", sKeepRecent: "原样保留最近多少 tokens", sDefaultN: "默认（{n}）", sCompactNote: "{model}：剩余 {at} tokens 时开始，原样保留约 {keep} tokens（最多为上下文 {window} 的 20% / 40%）", sCompactNoteTrim: "{model}：剩余少于 {at} tokens 时裁剪（最多为上下文 {window} 的 20%）", autoTrim: "自动裁剪", debug: "调试", dCalls: "调用", dRequests: "请求", dEvents: "事件", dContext: "上下文", dTools: "工具", dClear: "清空记录", dFilter: "按类型过滤",
     dNoCalls: "还没有工具调用。", dNoRequests: "还没有模型请求。每次调用模型都会记在这里，包括发了什么、收到什么。", dNoEvents: "还没有事件。",
-    dSystem: "系统提示词", dMessages: "发给模型的消息", dPayload: "请求内容", dResponse: "响应", dRun: "运行", dTurn: "第 {n} 轮", sent: "已发送", justNow: "刚刚", minutesAgo: "{n} 分钟前", hoursAgo: "{n} 小时前", context: "上下文", copy: "复制", copied: "已复制", rewind: "回退到这里", rewindTitle: "回退到这条消息", regen: "重新回答", regenTitle: "重新回答这个问题", regenMsg: "这个回答及之后的对话会被删除，问题重新发送。", delTurn: "删除", delTurnTitle: "删除这一轮问答？", delTurnMsg: "这条提问和它的回答会从对话中删除，文件不受影响。", replyCost: "费用：{cost}", replyUsage: "输入 {in} · 输出 {out} · {calls} 次调用",
+    dSystem: "系统提示词", dMessages: "发给模型的消息", dPayload: "请求内容", dResponse: "响应", dRun: "运行", dTurn: "第 {n} 轮", sent: "已发送", justNow: "刚刚", minutesAgo: "{n} 分钟前", hoursAgo: "{n} 小时前", context: "上下文", copy: "复制", copied: "已复制", rewind: "回退到这里", rewindTitle: "回退到这条消息", regen: "重新回答", regenTitle: "重新回答这个问题", regenMsg: "这个回答及之后的对话会被删除，问题重新发送。", delTurn: "删除", delTurnTitle: "删除这一轮问答？", delTurnMsg: "这条提问和它的回答会从对话中删除，文件不受影响。", replyCost: "费用：{cost}", replyUsage: "输入 {in} · 输出 {out} · {calls} 次调用", replyCache: "缓存命中 {p}%", replyCached: "（其中缓存 {n}）",
     older: "加载更早的消息", olderBusy: "等这次回复结束后再加载更早的消息。",
     rewindMsg: "它之后的对话会被删除，消息内容放回输入框。", rewindFiles: "同时把目录里的文件恢复到那一刻", rewindGone: "这条消息已不在对话里（可能已被压缩）。", rewindSnapshot: "{time} 时的 {n} 个文件（{size}）", rewindPartial: "超过 2 MB 的文件没进快照，会保持原样。", rewindGoneFile: "{path} 已不在目录里。",
     running: "运行中", waitingAnswer: "等待你回答", finished: "已完成", bgLimit: "后台已有 {n} 个会话在运行，先停掉一个再切换。",
@@ -2068,15 +2068,18 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
       try { if (a.busy) { ui.cancelAll(); await a.abort(); } await a.remove?.(turn.start, turn.end); } catch (err) { ui.notify((err as Error).message, "error"); }
     })());
     foot.append(copy, ...(replyActions?.retry === false ? [] : [again]), ...(replyActions?.delete === false ? [] : [del]));
-    const u = (last as ChatMessage & { runUsage?: { total_cost: number; prompt_tokens: number; completion_tokens: number; calls: number } }).runUsage;
+    const u = (last as ChatMessage & { runUsage?: AgentUsage }).runUsage;
     if (u && u.calls) {
-      const show = (currency?: string) => { cost.textContent = t.replyCost.replace("{cost}", fmtCost(u.total_cost, currency)); };
+      // The share of the input read from the provider's prompt cache, on the line itself: it is most of what decides the cost.
+      const cached = u.cached_tokens ?? 0;
+      const hit = cached > 0 && u.prompt_tokens > 0 ? " · " + t.replyCache.replace("{p}", String(Math.round((cached / u.prompt_tokens) * 100))) : "";
+      const show = (currency?: string) => { cost.textContent = t.replyCost.replace("{cost}", fmtCost(u.total_cost, currency)) + hit; };
       const cost = h("span", "ra-cost");
       show(costCurrency);
       // In the model's currency: asked of its catalogue entry when not known yet.
       const a = agent;
       if (costCurrency === undefined && a) void a.modelInfo().then((info) => { if (info?.price?.currency) show(info.price.currency); }).catch(() => undefined);
-      cost.title = t.replyUsage.replace("{in}", fmtTokens(u.prompt_tokens)).replace("{out}", fmtTokens(u.completion_tokens)).replace("{calls}", String(u.calls));
+      cost.title = t.replyUsage.replace("{in}", fmtTokens(u.prompt_tokens) + (cached > 0 ? t.replyCached.replace("{n}", fmtTokens(cached)) : "")).replace("{out}", fmtTokens(u.completion_tokens)).replace("{calls}", String(u.calls));
       foot.append(cost);
     }
     return foot;

@@ -1319,6 +1319,7 @@ export class Agent {
         prompt_tokens: u.prompt_tokens - before.prompt_tokens,
         completion_tokens: u.completion_tokens - before.completion_tokens,
         calls: u.calls - before.calls,
+        ...((u.cached_tokens ?? 0) > (before.cached_tokens ?? 0) ? { cached_tokens: (u.cached_tokens ?? 0) - (before.cached_tokens ?? 0) } : {}),
       };
       return;
     }
@@ -1333,6 +1334,8 @@ export class Agent {
     this._usage.total_cost = round(this._usage.total_cost + (u.total_cost ?? 0));
     this._usage.prompt_tokens += u.prompt_tokens ?? 0;
     this._usage.completion_tokens += u.completion_tokens ?? 0;
+    const cached = u.prompt_tokens_details?.cached_tokens ?? 0;
+    if (cached > 0) this._usage.cached_tokens = (this._usage.cached_tokens ?? 0) + cached;
     this._usage.calls++;
   }
 

@@ -46,6 +46,8 @@ export interface Usage {
   prompt_tokens?: number;
   completion_tokens?: number;
   total_tokens?: number;
+  /** cached_tokens: the part of prompt_tokens the provider read from its prompt cache. */
+  prompt_tokens_details?: { cached_tokens?: number };
   /** What the call cost in USD, when the provider says (RunApps does). */
   total_cost?: number;
 }
