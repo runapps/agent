@@ -13,6 +13,7 @@
 // in the DOM, so a long history costs nothing to open.
 
 import type { ContextOverflow, OverflowCause } from "./provider.js";
+import { STATE_MARK } from "./context.js";
 import { escapeHTML } from "./markdown.js";
 import { VirtualList, type VRow } from "./vlist.js";
 import { chooseFiles, downloadBlob, h, I, modal, modalConfirm, renderMD, setFileDialog, type FileDialog } from "./dom.js";
@@ -1971,7 +1972,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   const userRow = (content: string | ContentPart[], msg?: ChatMessage): UserRow => {
     const parts = textPartsOf(content);
     // Expanded slash commands show what was typed; the expansion is for the model.
-    const own = parts.filter((p) => !p.startsWith(ATTACH_MARK) && !p.startsWith(CONTEXT_MARK) && !p.startsWith("<file name="));
+    const own = parts.filter((p) => !p.startsWith(ATTACH_MARK) && !p.startsWith(CONTEXT_MARK) && !p.startsWith(STATE_MARK) && !p.startsWith("<file name="));
     const typed = typedOf(msg);
     const row: UserRow = { msg, text: typed ?? own.join("\n"), update: () => undefined, render: () => userEl(content, row) };
     return row;

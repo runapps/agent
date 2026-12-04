@@ -8,7 +8,7 @@ import type { ChatCompletion, ChatCompletionParams, ChatMessage, ChatToolCall, C
 import { ContextOverflowError, errorStatus, isContextOverflow, modelAccepts, overflowLimit, ProviderError, toProvider, type OverflowCause, type InputKind, type ModelInfo, type ModelProvider, type RunAppsClientLike } from "./provider.js";
 import { planCut, resolveSettings, serializeConversation, shouldCompact, splitForSummary, summaryMessage, summaryOf, summarizationMessages, type CompactionChoice, type CompactionSettings, type CutPlan } from "./compaction.js";
 import { collectCompletion } from "./completion.js";
-import { buildSystemPrompt, estimateTokens, fitBudget } from "./context.js";
+import { buildSystemPrompt, estimateTokens, fitBudget, STATE_MARK } from "./context.js";
 import { expandSlash } from "./templates.js";
 import { fileTools } from "./file-tools.js";
 import { validateSchema } from "./json-schema.js";
@@ -495,6 +495,20 @@ export class Agent {
     });
   }
 
+  /**
+   * A user message joining the conversation, with the host's state (`messageContext`) as it is now
+   * as its last part. Done when it joins, not when it is typed: a queued message carries the state
+   * it is answered in.
+   */
+  private withState(m: ChatMessage): ChatMessage {
+    let state: string | undefined;
+    try { state = this.opts.messageContext?.(); } catch { state = undefined; }
+    if (!state) return m;
+    const parts: ContentPart[] = typeof m.content === "string" ? [{ type: "text", text: m.content }] : [...(m.content ?? [])];
+    parts.push({ type: "text", text: STATE_MARK + state });
+    return { ...m, content: parts } as ChatMessage;
+  }
+
   private userMessage(content: PromptContent): ChatMessage {
     const parts: ContentPart[] = typeof content === "string" ? [{ type: "text", text: content }] : content.slice();
     // `ts` (when it was sent) rides along in the saved session and is stripped before the model sees it.
@@ -614,6 +628,7 @@ export class Agent {
         prefaced = message;
         prefaceError = err instanceof Error ? err : new Error(String(err));
       }
+      prefaced = this.withState(prefaced);
       this.history.push(prefaced);
     }
     this._ended = null;
@@ -792,7 +807,7 @@ export class Agent {
 
   /** Moves queued steering into the history and says so (`steered`), so a UI draws each message once, when it lands. */
   private applySteering(runId: string): void {
-    const steer = this.queue.filter((q) => q.kind === "steer").map((q) => q.message);
+    const steer = this.queue.filter((q) => q.kind === "steer").map((q) => this.withState(q.message));
     if (!steer.length) return;
     this.queue = this.queue.filter((q) => q.kind !== "steer");
     this.history.push(...steer);

@@ -46,7 +46,7 @@ export { connectMCP, MCPError, type MCPConnection, type MCPOptions, type MCPTool
 export { sandboxTool, runInSandbox, type SandboxOptions, type SandboxResult, type SandboxToolBridge } from "./sandbox.js";
 export { parseSkill, parseFrontmatter } from "./skills.js";
 export { collectCompletion, type CollectedCompletion } from "./completion.js";
-export { buildSystemPrompt, estimateTokens, fitBudget, groupTurns } from "./context.js";
+export { buildSystemPrompt, estimateTokens, fitBudget, groupTurns, STATE_MARK } from "./context.js";
 export { validateSchema } from "./json-schema.js";
 export { listZip, readZipEntry, buildZip, type ZipEntry, type Inflate } from "./zip.js";
 export { skillZipFS, skillFoldersOf, subFS } from "./skill-zips.js";

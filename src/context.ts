@@ -107,6 +107,12 @@ export function buildSystemPrompt(input: SystemPromptInput): string {
 
 const IMAGE_TOKENS = 1600;
 
+/**
+ * Starts the part `messageContext` adds to a user message (the host's state when it was sent).
+ * The model reads it; the chat does not show it, and it is never a session title.
+ */
+export const STATE_MARK = "[state] ";
+
 /** The gateway's own estimate: a token per 3 bytes, 1600 per image. */
 export function estimateTokens(messages: ChatMessage[], system?: string): number {
   let bytes = system ? utf8Length(system) : 0;

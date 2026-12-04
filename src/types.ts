@@ -503,6 +503,14 @@ export interface AgentOptions {
   model?: string;
   /** The app's own system instructions (a function is re-read every turn). */
   instructions?: string | (() => string);
+  /**
+   * The app's state as it is now (what an editor holds, what is selected, ...), added to each user
+   * message when it joins the conversation and kept with it. Put what changes here rather than in
+   * `instructions`: a system prompt that changes from one request to the next keeps the provider's
+   * prompt cache from ever hitting, while this text, once sent, stays the same in every later request.
+   * Empty or a throw: nothing is added.
+   */
+  messageContext?: () => string | undefined;
   /** A short name for the app, used in the system prompt. */
   appName?: string;
   /** Private prompt reference(s) (RunApps: `{id, vars}`), forwarded on every request. */

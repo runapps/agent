@@ -994,3 +994,39 @@ test("agent — a run's usage on its last reply (saved, never sent); remove() de
   assert.equal(agent.messages.length, 2);
   await assert.rejects(agent.remove(1, 1), /No messages/);
 });
+
+test("messageContext: the host's state rides on each user message, so every request starts with the one before it", async () => {
+  const { client, requests } = scripted([
+    reply({ calls: [{ name: "get_weather", args: { city: "Paris" } }] }),
+    reply({ text: "17 degrees" }),
+    reply({ text: "again 17" }),
+  ]);
+  let lines = 10;
+  const agent = createAgent(client, { tools: [weather], instructions: "Be brief.", messageContext: () => `Editor now: ${lines} lines.` });
+  await agent.prompt("weather in Paris?");
+  lines = 12; // the code changed between the two questions
+  await agent.prompt("and now?");
+  assert.equal(requests.length, 3);
+  // The system message is the same in every request; the state is not in it.
+  for (const r of requests) {
+    assert.equal(r.messages[0].content, requests[0].messages[0].content);
+    assert.ok(!r.messages[0].content.includes("Editor now"));
+  }
+  // Each request starts with everything the one before it sent.
+  for (let i = 1; i < requests.length; i++)
+    assert.deepEqual(requests[i].messages.slice(0, requests[i - 1].messages.length), requests[i - 1].messages);
+  // Each user message carries the state as it was when it was sent.
+  const users = requests[2].messages.filter((m) => m.role === "user");
+  assert.deepEqual(users.map((m) => m.content.at(-1).text), ["[state] Editor now: 10 lines.", "[state] Editor now: 12 lines."]);
+  assert.equal(users[0].content[0].text, "weather in Paris?");
+});
+
+test("messageContext: nothing is added when it returns nothing or throws", async () => {
+  const { client, requests } = scripted([reply({ text: "a" }), reply({ text: "b" })]);
+  let mode = "empty";
+  const agent = createAgent(client, { messageContext: () => { if (mode === "throw") throw new Error("no editor"); return ""; } });
+  await agent.prompt("one");
+  mode = "throw";
+  await agent.prompt("two");
+  assert.deepEqual(requests[1].messages.filter((m) => m.role === "user").map((m) => m.content), ["one", "two"]);
+});
