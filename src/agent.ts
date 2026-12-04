@@ -498,15 +498,31 @@ export class Agent {
   /**
    * A user message joining the conversation, with the host's state (`messageContext`) as it is now
    * as its last part. Done when it joins, not when it is typed: a queued message carries the state
-   * it is answered in.
+   * it is answered in. State the conversation already ends on is not said again.
    */
-  private withState(m: ChatMessage): ChatMessage {
+  private withState(m: ChatMessage, last = this.lastState()): ChatMessage {
     let state: string | undefined;
     try { state = this.opts.messageContext?.(); } catch { state = undefined; }
-    if (!state) return m;
+    if (!state || state === last) return m;
     const parts: ContentPart[] = typeof m.content === "string" ? [{ type: "text", text: m.content }] : [...(m.content ?? [])];
     parts.push({ type: "text", text: STATE_MARK + state });
     return { ...m, content: parts } as ChatMessage;
+  }
+
+  /**
+   * The newest state still in the conversation. Read from the history itself, not remembered:
+   * compaction, a rewind or a reload can take the message that carried it away.
+   */
+  private lastState(messages: ChatMessage[] = this.history): string | undefined {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i]!;
+      if (m.role !== "user" || !Array.isArray(m.content)) continue;
+      for (let j = m.content.length - 1; j >= 0; j--) {
+        const part = m.content[j] as ContentPart;
+        if (part.type === "text" && part.text.startsWith(STATE_MARK)) return part.text.slice(STATE_MARK.length);
+      }
+    }
+    return undefined;
   }
 
   private userMessage(content: PromptContent): ChatMessage {
@@ -807,7 +823,8 @@ export class Agent {
 
   /** Moves queued steering into the history and says so (`steered`), so a UI draws each message once, when it lands. */
   private applySteering(runId: string): void {
-    const steer = this.queue.filter((q) => q.kind === "steer").map((q) => this.withState(q.message));
+    const steer: ChatMessage[] = [];
+    for (const q of this.queue) if (q.kind === "steer") steer.push(this.withState(q.message, this.lastState(steer) ?? this.lastState()));
     if (!steer.length) return;
     this.queue = this.queue.filter((q) => q.kind !== "steer");
     this.history.push(...steer);

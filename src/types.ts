@@ -508,7 +508,7 @@ export interface AgentOptions {
    * message when it joins the conversation and kept with it. Put what changes here rather than in
    * `instructions`: a system prompt that changes from one request to the next keeps the provider's
    * prompt cache from ever hitting, while this text, once sent, stays the same in every later request.
-   * Empty or a throw: nothing is added.
+   * State the conversation already ends on is not added again. Empty or a throw: nothing is added.
    */
   messageContext?: () => string | undefined;
   /** A short name for the app, used in the system prompt. */

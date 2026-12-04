@@ -1021,6 +1021,24 @@ test("messageContext: the host's state rides on each user message, so every requ
   assert.equal(users[0].content[0].text, "weather in Paris?");
 });
 
+test("messageContext: state that has not changed is not said again, and is said again once its message is gone", async () => {
+  const { client, requests } = scripted([reply({ text: "a" }), reply({ text: "b" }), reply({ text: "c" }), reply({ text: "d" })]);
+  let lines = 10;
+  const agent = createAgent(client, { messageContext: () => `Editor now: ${lines} lines.` });
+  await agent.prompt("one");
+  await agent.prompt("two"); // same state: the message goes as typed
+  lines = 12;
+  await agent.prompt("three");
+  const users = requests[2].messages.filter((m) => m.role === "user");
+  assert.equal(users[0].content.at(-1).text, "[state] Editor now: 10 lines.");
+  assert.equal(users[1].content, "two");
+  assert.equal(users[2].content.at(-1).text, "[state] Editor now: 12 lines.");
+  // Back to before "three": the 12-line state left with it, so the next message carries it again.
+  await agent.rewind(agent.messages.findIndex((m) => m.role === "user" && Array.isArray(m.content) && m.content[0].text === "three"));
+  await agent.prompt("three again");
+  assert.equal(requests[3].messages.filter((m) => m.role === "user").at(-1).content.at(-1).text, "[state] Editor now: 12 lines.");
+});
+
 test("messageContext: nothing is added when it returns nothing or throws", async () => {
   const { client, requests } = scripted([reply({ text: "a" }), reply({ text: "b" })]);
   let mode = "empty";
