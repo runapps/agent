@@ -2131,12 +2131,16 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
    * A finished reply: everything before its answer (thinking, tool calls, text written along the way)
    * folds into one "Worked for 6m 38s" line, the answer stays below it. A reply that is only an answer
    * has nothing to fold; one that ended without an answer (stopped, turn limit) folds whole.
+   * A reply that stopped to ask the user something (an agent whose run ends on a question and goes on
+   * with the answer) ends on that question's call, still waiting: it stays out with the text before it,
+   * which is what the user is being asked about.
    */
   const foldReply = (body: HTMLElement, ms?: number) => {
     if (body.querySelector(":scope>.ra-work")) return;
     const kids = Array.from(body.children);
-    const last = kids.at(-1);
-    const process = last?.classList.contains("ra-md") ? kids.slice(0, -1) : kids;
+    let end = kids.length;
+    while (end > 0 && kids[end - 1]!.classList.contains("ra-tg") && kids[end - 1]!.querySelector(".ra-tgb>.ra-tool>summary .ra-tend .ra-spin")) end--;
+    const process = end > 0 && kids[end - 1]!.classList.contains("ra-md") ? kids.slice(0, end - 1) : kids.slice(0, end);
     if (!process.length) return;
     const d = h("details", "ra-work") as HTMLDetailsElement;
     const sum = h("summary");
