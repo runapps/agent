@@ -127,6 +127,10 @@ test("compaction — near the window the agent summarises older turns with the m
   assert.ok(last.stream);
   assert.match(last.messages[1].content, /compacted into the following summary/);
   assert.equal(last.messages.at(-1).content, "q3");
+  // What the summary replaced is not sent again: q0 and its long answer are gone from the request.
+  const sent = JSON.stringify(last.messages);
+  assert.ok(!sent.includes('"q0"') && !sent.includes("a0 yyy"), "the last request still carries the compacted turn");
+  assert.ok(JSON.stringify(last).length < JSON.stringify(requests.filter((r) => r.stream).at(-2)).length + 4000, "the request after compaction is not the whole conversation");
   assert.equal(agent.usage.total_cost, 0.006); // 4 streamed calls + summariser
 });
 
