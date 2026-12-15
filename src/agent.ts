@@ -5,7 +5,7 @@
 // files, skills, tools) comes in through the options.
 
 import type { ChatCompletion, ChatCompletionParams, ChatMessage, ChatToolCall, ContentPart, Usage, Unsubscribe } from "./llm.js";
-import { ContextOverflowError, errorStatus, isContextOverflow, modelAccepts, overflowLimit, ProviderError, toProvider, type OverflowCause, type InputKind, type ModelInfo, type ModelProvider, type RunAppsClientLike } from "./provider.js";
+import { catalogueEntry, ContextOverflowError, errorStatus, isContextOverflow, isSlot, modelAccepts, overflowLimit, ProviderError, slotsOf, toProvider, type OverflowCause, type InputKind, type ModelInfo, type ModelProvider, type RunAppsClientLike } from "./provider.js";
 import { planCut, resolveSettings, serializeConversation, shouldCompact, splitForSummary, summaryMessage, summaryOf, summarizationMessages, type CompactionChoice, type CompactionSettings, type CutPlan } from "./compaction.js";
 import { collectCompletion } from "./completion.js";
 import { buildSystemPrompt, estimateTokens, fitBudget, STATE_MARK } from "./context.js";
@@ -146,7 +146,7 @@ function withoutMedia(messages: ChatMessage[], media: Partial<Record<InputKind, 
     if (!Array.isArray(m.content) || !m.content.some((p) => kindOf(p))) return m;
     const content = m.content.map((p): ContentPart => {
       const k = kindOf(p);
-      return k ? { type: "text", text: `[A ${MEDIA_NAME[k]} was attached here; the model in use${model ? ` (${model})` : ""} does not take ${MEDIA_NAME[k]}s, so it is not shown. Say so if it matters.]` } : p;
+      return k ? { type: "text", text: `[A ${MEDIA_NAME[k]} was attached here; the model in use${model && !isSlot(model) ? ` (${model})` : ""} does not take ${MEDIA_NAME[k]}s, so it is not shown. Say so if it matters.]` } : p;
     });
     return { ...m, content };
   });
@@ -1431,8 +1431,9 @@ export class Agent {
   }
 
   /**
-   * The catalogue's entry for the model in use — the named model, else the
-   * provider's default chat model — or undefined when the provider has no
+   * The catalogue's entry for the model in use — the named model, the model
+   * a slot (`"@name"`) runs on now, else the provider's default chat model —
+   * or undefined when the provider has no
    * catalogue or does not list it.
    */
   modelInfo(): Promise<ModelInfo | undefined> {
@@ -1441,8 +1442,8 @@ export class Agent {
         try {
           if (!this.provider.models) return undefined;
           const models = await this.provider.models();
-          const want = this.opts.model?.toLowerCase();
-          return want ? models.find((x) => x.id.toLowerCase() === want) : models.find((x) => x.is_default && (!x.capability || x.capability === "text" || x.capability === "vision"));
+          // A slot ("@assistant") is the platform's choice: its limits are those of the model it runs on now.
+          return catalogueEntry(models, isSlot(this.opts.model) ? await slotsOf(this.provider) : [], this.opts.model);
         } catch {
           // Offline for a moment: nothing known now, ask the catalogue again next time.
           queueMicrotask(() => { this.catalogue = null; });

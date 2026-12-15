@@ -24,7 +24,7 @@ import { filesPanel, freePath } from "./files-panel.js";
 import { debugPanel } from "./debug-panel.js";
 import { CHAT_PALETTES, tokenCSS, tokenProp, type ChatPalette, type ChatVars } from "./chat-theme.js";
 // The core comes in through its entry, so a CommonJS build of the UI requires the core package instead of bundling a copy.
-import { Agent, toProvider, titleOf, UNTITLED, summaryOf, listTemplates, extractPdfText, formatPdfText, isPdf, modelAccepts } from "./index.js";
+import { Agent, toProvider, titleOf, UNTITLED, summaryOf, listTemplates, extractPdfText, formatPdfText, isPdf, modelAccepts, isSlot, catalogueEntry, slotsOf, type ModelSlotInfo } from "./index.js";
 import type { AgentUsage, ChatAgent, FormField, FormValues, ModelProvider, ModelInfo, RunAppsClientLike, ChatMessage, ContentPart, Workspace, AgentOptions, AgentUI, RunEnd, RunResult, SelectOption, SessionSummary, Skill, Tool, ToolStatus, ToolDisplay } from "./index.js";
 
 export interface ChatOptions extends Omit<AgentOptions, "workspace"> {
@@ -2812,7 +2812,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     // A video goes to a model that takes video (or may: the catalogue does not say), inline like a picture.
     const isVideo = (a: Attachment) => /^video\//.test(a.file.type) && a.file.size <= MAX_VIDEO_PART;
     const seesVideo = taken.some(isVideo) && (await target.accepts("video")) !== false;
-    if (blind) ui.notify(t.noVision.replace("{model}", target.model || (await target.modelInfo())?.id || t.sDefault), "warning");
+    if (blind) ui.notify(t.noVision.replace("{model}", (isSlot(target.model) ? "" : target.model) || (await target.modelInfo())?.id || t.sDefault), "warning");
     for (const a of taken) {
       const type = a.file.type || (a.text !== null ? "text/plain" : "application/octet-stream");
       if (ws) {
@@ -2971,6 +2971,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   if (!hasSettings) setBtn.style.display = "none";
   type CatModel = ModelInfo;
   let modelsCache: CatModel[] | null = null;
+  let slotsCache: ModelSlotInfo[] | null = null;
   /** The thinking levels a model offers (its input_schema's `reasoning_effort`, else the old `options.inputs`), or null when it has none. */
   const effortOf = (m: CatModel | undefined): { levels: string[]; def?: string } | null => {
     const p = m?.input_schema?.properties?.reasoning_effort;
@@ -2983,13 +2984,21 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   const applyTo = (ag: ChatAgent, s: UserSettings, p: "ask" | "auto" | null) => {
     const hostEffort = (agentOpts.extra as { reasoning_effort?: unknown } | undefined)?.reasoning_effort;
     ag.configure({ model: s.model ?? agentOpts.model, maxTurns: s.maxTurns ?? agentOpts.maxTurns ?? 100, maxTokens: s.maxTokens ?? (typeof agentOpts.maxTokens === "number" ? agentOpts.maxTokens : "auto"), permissions: p ?? agentOpts.permissions ?? "ask", reasoningEffort: s.reasoningEffort ?? (typeof hostEffort === "string" ? hostEffort : null), compaction: { summarize: s.summarize ?? hostCompaction.summarize, reserveTokens: s.reserveTokens ?? hostCompaction.reserveTokens, keepRecentTokens: s.keepRecentTokens ?? hostCompaction.keepRecentTokens } });
-    modelEl.textContent = ag.model ?? ""; modelEl.style.display = ag.model ? "" : "none";
+    // A slot ("@assistant") is the platform's choice for this app, shown like the default: no badge.
+    const named = isSlot(ag.model) ? "" : ag.model ?? "";
+    modelEl.textContent = named; modelEl.style.display = named ? "" : "none";
   };
   const saveSettings = (next: UserSettings) => { userSettings = next; writeSettings(next); for (const ag of live.values()) applyTo(ag, next, permChoice); showUsage_(agent); };
   const loadModels = async (): Promise<CatModel[]> => {
     if (provider?.models) { try { modelsCache ??= (await provider.models()).filter((m) => !m.capability || m.capability === "text" || m.capability === "vision") as CatModel[]; } catch { /* no catalogue */ } }
+    // The host's model may be a slot of the app ("@assistant"): the model it runs on now is what "default" means here.
+    if (provider && isSlot(agentOpts.model)) slotsCache ??= await slotsOf(provider);
     return modelsCache ?? [];
   };
+  /** The model in force when the user has chosen none: the host's (a named model, or its slot's), else the provider's default. Known once loadModels() has run. */
+  const baseModel = (): CatModel | undefined => catalogueEntry(modelsCache ?? [], slotsCache ?? [], agentOpts.model);
+  /** A model's name for the user: a slot reads as the model it runs on. */
+  const shownModel = (model: string | undefined): string => (isSlot(model) ? baseModel()?.id ?? "" : model ?? "");
   // A model chosen earlier that the catalogue no longer lists (the host removed it) is forgotten: the default applies again.
   if (userSettings.model && provider?.models) {
     void loadModels().then((list) => {
@@ -3020,7 +3029,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     const lim = h("div", "ra-lim");
     const effortSel = sel([], "");
     const effortNote = h("div", "ra-lim");
-    const chosenModel = () => { const id = modelSel.value || modelsCache?.find((m) => m.is_default)?.id; return modelsCache?.find((x) => x.id === id); };
+    const chosenModel = () => { const id = modelSel.value || baseModel()?.id; return modelsCache?.find((x) => x.id === id); };
     const showLim = () => {
       const m = chosenModel();
       const sees = modelAccepts(m, "image");
@@ -3040,7 +3049,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     if (provider?.models) {
       await loadModels();
       if (menu !== mine) return;
-      const def = modelsCache?.find((m) => m.is_default);
+      const def = baseModel();
       // The platform default names the model it is; each model shows its context / output limits.
       modelOpts.push({ value: "", label: t.sDefault, note: def?.id });
       // A model that sees pictures says so next to its limits.
@@ -3050,9 +3059,11 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
         modelOpts.push({ value: m.id, label: m.id, note: `${modelAccepts(m, "image") ? `${t.sVision} · ` : ""}${kTok(m.max_input_tokens)} / ${kTok(m.max_tokens)}${price}` });
       }
     } else modelOpts.push({ value: "", label: t.sDefault });
-    if (cur.model && !modelOpts.some((o) => o.value === cur.model)) modelOpts.push({ value: cur.model, label: cur.model });
+    // The app's slot is the "default" entry, not a model of its own.
+    const curModel = isSlot(cur.model) ? "" : cur.model ?? "";
+    if (curModel && !modelOpts.some((o) => o.value === curModel)) modelOpts.push({ value: curModel, label: curModel });
     modelSel.setOptions(modelOpts);
-    modelSel.value = cur.model ?? "";
+    modelSel.value = curModel;
     showLim();
     if (cur.reasoningEffort && effortSel.options.some((o) => o.value === cur.reasoningEffort)) effortSel.value = cur.reasoningEffort;
     const turns = h("input"); turns.type = "number"; turns.min = "1"; turns.max = "1000"; turns.step = "1"; turns.value = String(cur.maxTurns);
@@ -3536,7 +3547,8 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   };
   const useModel = (m: CatModel) => {
     const next = { ...userSettings };
-    if (m.is_default && !agentOpts.model) delete next.model; else next.model = m.id;
+    // The model that applies anyway (the provider's default, or the app's slot) is not saved: a later change of it still reaches this user.
+    if ((!agentOpts.model && m.is_default) || (isSlot(agentOpts.model) && m.id === baseModel()?.id)) delete next.model; else next.model = m.id;
     // A thinking level the new model does not have would be refused.
     const eff = effortOf(m);
     if (next.reasoningEffort && !eff?.levels.includes(next.reasoningEffort)) delete next.reasoningEffort;
@@ -3575,7 +3587,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   };
   /** The smallest model that can take the request, else the largest that is larger than this one. */
   const roomierModel = async (a: ChatAgent, used: number, window: number): Promise<CatModel | undefined> => {
-    const current = a.model || (await a.modelInfo())?.id;
+    const current = (isSlot(a.model) ? "" : a.model) || (await a.modelInfo())?.id;
     const asked = latestAsked(a)?.msg.content;
     const pictures = Array.isArray(asked) && asked.some((p) => p.type === "image_url");
     const larger = (await loadModels())
@@ -3686,7 +3698,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     } },
     { name: "effort", args: t.cmdArgs.effort, run: async (q) => {
       const models = await loadModels();
-      const id = agent.model || models.find((x) => x.is_default)?.id;
+      const id = shownModel(agent.model) || baseModel()?.id;
       const m = models.find((x) => x.id === id);
       const eff = effortOf(m);
       const name = m?.id ?? id ?? "?";
@@ -3707,7 +3719,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
       const pct = Math.round((c.used / c.window) * 100);
       const u = a.usage;
       const lines = [
-        `- ${t.sModel}: ${a.model || (await loadModels()).find((m) => m.is_default)?.id || t.sDefault}`,
+        `- ${t.sModel}: ${(await loadModels(), shownModel(a.model)) || baseModel()?.id || t.sDefault}`,
         `- ${t.context}: ${pct < 1 && c.used ? "<1" : pct}% · ${fmtTokens(c.used)} / ${fmtTokens(c.window)} tokens · ${t.sMaxTokens} ${fmtTokens(lim.output)}`,
         price ? `- ${t.sPrice}: ${price}` : "",
         `- ${t.messagesLabel}: ${a.messages.length}`,
@@ -3776,7 +3788,7 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     panel.className = "ra-menu ra-use" + (ratio >= 0.9 ? " hi" : ratio >= 0.7 ? " mid" : "");
     const head = h("div", "ra-uh"); head.append(h("span", "", cap(t.context)), h("b", "", pctOf(c.used, c.window)));
     const bar = h("div", "ra-ubar"); const fillEl = h("i"); fillEl.style.width = `${Math.max(ratio, c.used ? 0.01 : 0) * 100}%`; bar.append(fillEl);
-    const sub = h("div", "ra-usub"); sub.append(h("span", "", t.uOf.replace("{used}", fmtTokens(c.used)).replace("{window}", fmtTokens(c.window))), h("span", "", a.model || modelsCache?.find((m) => m.is_default)?.id || ""));
+    const sub = h("div", "ra-usub"); sub.append(h("span", "", t.uOf.replace("{used}", fmtTokens(c.used)).replace("{window}", fmtTokens(c.window))), h("span", "", shownModel(a.model) || baseModel()?.id || ""));
     const grid = h("div", "ra-ugrid");
     for (const [k, v] of [[t.uCost, fmtCost(u.total_cost, costCurrency)], [t.uIn, fmtTokens(u.prompt_tokens)], [t.uOut, fmtTokens(u.completion_tokens)], [t.uCalls, String(u.calls)]] as const) {
       const cell = h("div"); cell.append(h("small", "", k), h("b", "", v)); grid.append(cell);
@@ -3834,8 +3846,9 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
     cards.clear();
     active = null;
     awaitingRow = null;
-    modelEl.textContent = a.model ?? "";
-    modelEl.style.display = a.model ? "" : "none";
+    const named = isSlot(a.model) ? "" : a.model ?? "";
+    modelEl.textContent = named;
+    modelEl.style.display = named ? "" : "none";
     // A host's own agent has no sessions to switch between: the chat cannot make a new one.
     const hasSessions = !givenAgent && (sessions ?? !!a.workspace);
     histBtn.style.display = newBtn.style.display = hasSessions && a.workspace ? "" : "none";

@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { createAgent, defineTool, openAIProvider, ProviderError, sseData, Workspace } from "../dist/index.js";
+import { catalogueEntry, createAgent, defineTool, isSlot, openAIProvider, ProviderError, sseData, Workspace } from "../dist/index.js";
 
 const enc = new TextEncoder();
 /** An SSE response split at awkward places (mid-line, CRLF framing), as proxies do. */
@@ -99,4 +99,44 @@ test("sseData — events split across reads, CRLF framing, comments and multi-li
   const out = [];
   for await (const d of sseData(body)) out.push(d);
   assert.deepEqual(out, ["{\"a\":1}", "line1\nline2", "[DONE]"]);
+});
+
+test("a slot as the model — sent as it is, its limits those of the model the slot runs on now", async () => {
+  const seen = [];
+  const models = [
+    { id: "Std", is_default: true, capability: "text", max_input_tokens: 64000, max_tokens: 4096 },
+    { id: "Big", capability: "vision", max_input_tokens: 400000, max_tokens: 32000, input_modalities: ["text", "image"] },
+  ];
+  let slots = [{ name: "assistant", model: "Big" }, { name: "empty" }];
+  const provider = {
+    name: "slotted",
+    models: async () => models,
+    slots: async () => slots,
+    async *stream(params) {
+      seen.push(params);
+      yield chunk({ content: "ok" });
+      yield { ...chunk({}, "stop"), usage: { prompt_tokens: 1, completion_tokens: 1 } };
+    },
+  };
+  const agent = createAgent(provider, { model: "@assistant", workspace: null, sandbox: false, askUser: false });
+  await agent.prompt("hello");
+  assert.equal(seen[0].model, "@assistant", "the platform resolves the slot, not the agent");
+  assert.equal((await agent.modelInfo()).id, "Big");
+  assert.deepEqual(await agent.limits(), { input: 400000, output: 32000 });
+  assert.equal(await agent.accepts("image"), true);
+
+  // A slot nothing is chosen for, or one the app does not declare, runs on the provider's default.
+  for (const model of ["@empty", "@nope"]) {
+    const a = createAgent(provider, { model, workspace: null, sandbox: false, askUser: false });
+    assert.equal((await a.modelInfo()).id, "Std", model);
+  }
+  // A provider that cannot say (no slots(), or it fails): the default's limits, and the slot still goes out.
+  slots = null;
+  const failing = { ...provider, slots: async () => { throw new Error("offline"); } };
+  assert.equal((await createAgent(failing, { model: "@assistant", workspace: null, sandbox: false, askUser: false }).modelInfo()).id, "Std");
+  const { slots: _none, ...bare } = provider;
+  assert.equal((await createAgent(bare, { model: "@assistant", workspace: null, sandbox: false, askUser: false }).modelInfo()).id, "Std");
+  assert.equal(catalogueEntry(models, [{ name: "assistant", model: "big" }], "@Assistant").id, "Big");
+  assert.equal(isSlot("@x"), true);
+  assert.equal(isSlot("Big"), false);
 });

@@ -42,6 +42,36 @@ export interface ModelPrice {
   currency?: string;
 }
 
+/** A model slot of the host app and the catalogue model it runs on now. */
+export interface ModelSlotInfo {
+  name: string;
+  model?: string;
+}
+
+/** Whether `model` names a slot (`"@assistant"`) and not a model. */
+export const isSlot = (model: string | undefined): model is string => typeof model === "string" && model.startsWith("@");
+
+/**
+ * The catalogue's entry for what `model` stands for: the model of that
+ * name, the model a slot (`"@name"`) runs on now, and — for no name, or a
+ * slot the provider does not know — the provider's default chat model.
+ */
+export function catalogueEntry(models: ModelInfo[], slots: ModelSlotInfo[], model: string | undefined): ModelInfo | undefined {
+  let want = model;
+  if (isSlot(want)) {
+    const slot = want.slice(1).trim().toLowerCase();
+    want = slots.find((s) => s.name === slot)?.model;
+  }
+  const w = want?.toLowerCase();
+  return w ? models.find((x) => x.id.toLowerCase() === w) : models.find((x) => x.is_default && (!x.capability || x.capability === "text" || x.capability === "vision"));
+}
+
+/** A provider's slots, or none: when it has none, or cannot be asked now. */
+export async function slotsOf(provider: ModelProvider): Promise<ModelSlotInfo[]> {
+  if (!provider.slots) return [];
+  try { return (await provider.slots()) ?? []; } catch { return []; }
+}
+
 /** A kind of input a model may or may not take besides text. */
 export type InputKind = "image" | "video" | "audio";
 
@@ -70,6 +100,14 @@ export interface ModelProvider {
   complete?(params: ChatCompletionParams, init?: { signal?: AbortSignal }): Promise<ChatCompletion>;
   /** The catalogue: context windows, output limits, the default model, thinking levels. Without it, safe defaults. */
   models?(opts?: { capability?: string }): Promise<ModelInfo[]>;
+  /**
+   * The host app's model slots: the places it uses a model, each with the
+   * model it runs on now (RunApps: `"models"` in `bundle.json`,
+   * `client.models.slots()`). An agent whose `model` is `"@<slot>"` sends
+   * that name as it is — the platform picks the model — and reads the
+   * model's limits here. Without it a slot's limits are the safe defaults.
+   */
+  slots?(): Promise<ModelSlotInfo[]>;
   /**
    * A file from the provider's own storage, for `files:<path>` skills
    * sources; `etag` is the one read last time — answer null when unchanged.
@@ -175,7 +213,7 @@ export interface RunAppsClientLike {
     stream(params: ChatCompletionParams, init?: { signal?: AbortSignal }): AsyncIterable<ChatCompletionChunk>;
     create?(params: ChatCompletionParams, init?: { signal?: AbortSignal }): Promise<ChatCompletion>;
   };
-  models?: { list?(opts?: { capability?: string }): Promise<unknown[]> };
+  models?: { list?(opts?: { capability?: string }): Promise<unknown[]>; /** SDK 0.34+: the app's model slots. */ slots?(): Promise<unknown[]> };
   files?: { stat(path: string): Promise<{ etag?: string }>; get(path: string): Promise<Blob> };
   /** SDK 0.19+: the platform's tools (`webTools`). */
   tools?: PlatformTools;
@@ -191,6 +229,7 @@ export function runappsProvider(client: RunAppsClientLike): ModelProvider {
     // Only what the client really has: a stand-in without create() or a catalogue is still a provider.
     complete: client.chat.create ? (p, init) => client.chat.create!(p, init) : undefined,
     models: client.models?.list ? async (o) => (await client.models!.list!(o)) as ModelInfo[] : undefined,
+    slots: client.models?.slots ? async () => (await client.models!.slots!()) as ModelSlotInfo[] : undefined,
     platformTools: client.tools,
     readFile: files
       ? async (path, o) => {

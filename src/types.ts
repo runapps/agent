@@ -499,7 +499,11 @@ export interface SessionSummary {
 }
 
 export interface AgentOptions {
-  /** Model name from the catalogue; the platform default when omitted. */
+  /**
+   * Model name from the catalogue; the platform default when omitted. On
+   * RunApps also a model slot of the app, `"@<slot>"`: the platform picks
+   * the model (see docs/providers.md).
+   */
   model?: string;
   /** The app's own system instructions (a function is re-read every turn). */
   instructions?: string | (() => string);
