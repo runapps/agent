@@ -24,7 +24,7 @@ import { filesPanel, freePath } from "./files-panel.js";
 import { debugPanel } from "./debug-panel.js";
 import { CHAT_PALETTES, tokenCSS, tokenProp, type ChatPalette, type ChatVars } from "./chat-theme.js";
 // The core comes in through its entry, so a CommonJS build of the UI requires the core package instead of bundling a copy.
-import { Agent, toProvider, titleOf, UNTITLED, summaryOf, listTemplates, extractPdfText, formatPdfText, isPdf, modelAccepts, isSlot, catalogueEntry, slotsOf, type ModelSlotInfo } from "./index.js";
+import { Agent, toProvider, titleOf, UNTITLED, summaryOf, listTemplates, extractPdfText, formatPdfText, isPdf, modelAccepts, isSlot, catalogueEntry, slotsOf, defaultSlotOf, type ModelSlotInfo } from "./index.js";
 import type { AgentUsage, ChatAgent, FormField, FormValues, ModelProvider, ModelInfo, RunAppsClientLike, ChatMessage, ContentPart, Workspace, AgentOptions, AgentUI, RunEnd, RunResult, SelectOption, SessionSummary, Skill, Tool, ToolStatus, ToolDisplay } from "./index.js";
 
 export interface ChatOptions extends Omit<AgentOptions, "workspace"> {
@@ -2991,12 +2991,15 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   const saveSettings = (next: UserSettings) => { userSettings = next; writeSettings(next); for (const ag of live.values()) applyTo(ag, next, permChoice); showUsage_(agent); };
   const loadModels = async (): Promise<CatModel[]> => {
     if (provider?.models) { try { modelsCache ??= (await provider.models()).filter((m) => !m.capability || m.capability === "text" || m.capability === "vision") as CatModel[]; } catch { /* no catalogue */ } }
-    // The host's model may be a slot of the app ("@assistant"): the model it runs on now is what "default" means here.
-    if (provider && isSlot(agentOpts.model)) slotsCache ??= await slotsOf(provider);
+    // The host's model may be a slot of the app ("@assistant"), and a host that names none runs on the app's
+    // "assistant" slot when it declares one: the model the slot runs on now is what "default" means here.
+    if (provider && (!agentOpts.model || isSlot(agentOpts.model))) slotsCache ??= await slotsOf(provider);
     return modelsCache ?? [];
   };
+  /** What the host runs on: the model or slot it named, else the app's "assistant" slot when it declares one. Known once loadModels() has run. */
+  const hostModel = (): string | undefined => agentOpts.model ?? defaultSlotOf(slotsCache ?? []);
   /** The model in force when the user has chosen none: the host's (a named model, or its slot's), else the provider's default. Known once loadModels() has run. */
-  const baseModel = (): CatModel | undefined => catalogueEntry(modelsCache ?? [], slotsCache ?? [], agentOpts.model);
+  const baseModel = (): CatModel | undefined => catalogueEntry(modelsCache ?? [], slotsCache ?? [], hostModel());
   /** A model's name for the user: a slot reads as the model it runs on. */
   const shownModel = (model: string | undefined): string => (isSlot(model) ? baseModel()?.id ?? "" : model ?? "");
   // A model chosen earlier that the catalogue no longer lists (the host removed it) is forgotten: the default applies again.
@@ -3548,7 +3551,8 @@ export function renderChat(target: HTMLElement, opts: ChatOptions): ChatHandle {
   const useModel = (m: CatModel) => {
     const next = { ...userSettings };
     // The model that applies anyway (the provider's default, or the app's slot) is not saved: a later change of it still reaches this user.
-    if ((!agentOpts.model && m.is_default) || (isSlot(agentOpts.model) && m.id === baseModel()?.id)) delete next.model; else next.model = m.id;
+    const host = hostModel();
+    if ((!host && m.is_default) || (isSlot(host) && m.id === baseModel()?.id)) delete next.model; else next.model = m.id;
     // A thinking level the new model does not have would be refused.
     const eff = effortOf(m);
     if (next.reasoningEffort && !eff?.levels.includes(next.reasoningEffort)) delete next.reasoningEffort;

@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { catalogueEntry, createAgent, defineTool, isSlot, openAIProvider, ProviderError, sseData, Workspace } from "../dist/index.js";
+import { catalogueEntry, createAgent, defaultSlotOf, defineTool, isSlot, openAIProvider, ProviderError, sseData, Workspace } from "../dist/index.js";
 
 const enc = new TextEncoder();
 /** An SSE response split at awkward places (mid-line, CRLF framing), as proxies do. */
@@ -139,4 +139,57 @@ test("a slot as the model — sent as it is, its limits those of the model the s
   assert.equal(catalogueEntry(models, [{ name: "assistant", model: "big" }], "@Assistant").id, "Big");
   assert.equal(isSlot("@x"), true);
   assert.equal(isSlot("Big"), false);
+});
+
+test("no model named — the app's \"assistant\" slot when it declares one, else the provider's default", async () => {
+  const seen = [];
+  const models = [
+    { id: "Std", is_default: true, capability: "text", max_input_tokens: 64000, max_tokens: 4096 },
+    { id: "Big", capability: "vision", max_input_tokens: 400000, max_tokens: 32000, input_modalities: ["text", "image"] },
+  ];
+  const make = (slots) => ({
+    name: "slotted",
+    models: async () => models,
+    ...(slots === undefined ? {} : { slots: typeof slots === "function" ? slots : async () => slots }),
+    async *stream(params) {
+      seen.push(params);
+      yield chunk({ content: "ok" });
+      yield { ...chunk({}, "stop"), usage: { prompt_tokens: 1, completion_tokens: 1 } };
+    },
+  });
+  const opts = { workspace: null, sandbox: false, askUser: false };
+
+  // The app declares an assistant slot: the agent runs on it with nothing said, and reads its model's limits.
+  let agent = createAgent(make([{ name: "assistant", model: "Big" }, { name: "text", model: "Std" }]), opts);
+  await agent.prompt("hello");
+  assert.equal(seen.at(-1).model, "@assistant");
+  assert.equal(agent.model, undefined, "the host named none: nothing is stored as its choice");
+  assert.equal((await agent.modelInfo()).id, "Big");
+  assert.deepEqual(await agent.limits(), { input: 400000, output: 32000 });
+  // A model named by the host or the user comes first, and taking it away goes back to the slot.
+  agent.model = "Std";
+  await agent.prompt("again");
+  assert.equal(seen.at(-1).model, "Std");
+  assert.equal((await agent.modelInfo()).id, "Std");
+  agent.model = undefined;
+  await agent.prompt("and again");
+  assert.equal(seen.at(-1).model, "@assistant");
+
+  // No such slot declared (other slots, or none), or a provider without slots: no model goes out — the provider's default.
+  for (const slots of [[{ name: "text", model: "Big" }], [], undefined]) {
+    agent = createAgent(make(slots), opts);
+    await agent.prompt("hello");
+    assert.equal("model" in seen.at(-1), false, JSON.stringify(slots));
+    assert.equal((await agent.modelInfo()).id, "Std");
+  }
+  // The slots could not be asked: this request names no model, the next one asks again.
+  let fail = true;
+  agent = createAgent(make(async () => { if (fail) throw new Error("offline"); return [{ name: "assistant", model: "Big" }]; }), opts);
+  await agent.prompt("hello");
+  assert.equal("model" in seen.at(-1), false);
+  fail = false;
+  await agent.prompt("hello");
+  assert.equal(seen.at(-1).model, "@assistant");
+  assert.equal(defaultSlotOf([{ name: "assistant" }]), "@assistant");
+  assert.equal(defaultSlotOf([{ name: "text" }]), undefined);
 });

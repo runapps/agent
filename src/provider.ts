@@ -48,6 +48,16 @@ export interface ModelSlotInfo {
   model?: string;
 }
 
+/**
+ * The slot an agent runs on when its host names no model: an app that
+ * declares a model slot of this name (RunApps: `"models": {"assistant": …}`
+ * in `bundle.json`) has its assistant on it with nothing else to write.
+ */
+export const DEFAULT_SLOT = "assistant";
+
+/** What a host that names no model runs on: the app's `"assistant"` slot when it declares one, else nothing (the provider's default). */
+export const defaultSlotOf = (slots: ModelSlotInfo[]): string | undefined => (slots.some((s) => s.name === DEFAULT_SLOT) ? `@${DEFAULT_SLOT}` : undefined);
+
 /** Whether `model` names a slot (`"@assistant"`) and not a model. */
 export const isSlot = (model: string | undefined): model is string => typeof model === "string" && model.startsWith("@");
 

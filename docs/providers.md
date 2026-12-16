@@ -98,7 +98,7 @@ With the [RunApps SDK](https://github.com/runapps/sdk-js), users sign in with Ru
 
 Passing the client itself works everywhere a provider is expected — `createAgent(client)`, `renderChat(el, { client })`, `openWorkspace(client, …)` — it is wrapped for you. The client's project also names the app's IndexedDB storage.
 
-**Model slots.** An app on RunApps can leave the choice of model to the platform: it declares a slot in its `bundle.json` (`"models": {"assistant": {"label": "AI assistant", "description": "Edits the document with tools: a strong tool-calling model."}}`) and names it as the model, `renderChat(el, { client, model: "@assistant" })` or `createAgent(client, { model: "@assistant" })` (SDK 0.34+, agent 0.3.5+). Every request then carries `"@assistant"` and the platform runs it on the model its administrators chose for that place of your app, else the slot's own `default`, else the platform default. The agent reads the slot's current model from `client.models.slots()` for its context window, output limit, thinking levels and whether it sees pictures. In the chat's settings the slot is the "Default" entry, named by the model it runs on; a model the user picks there is sent by name and wins.
+**Model slots.** An app on RunApps can leave the choice of model to the platform, and for the assistant that takes no code: declare a slot named `assistant` in the app's `bundle.json` — `"models": {"assistant": {"label": "AI assistant", "description": "Edits the document with tools: a strong tool-calling model."}}` — and an agent whose host names no model (`renderChat(el, { client })`, `createAgent(client)`) runs on it (SDK 0.34+, agent 0.3.6+). Every request then carries `"@assistant"` and the platform runs it on the model its administrators chose for that place of your app, else the slot's own `default`, else the platform default. An app that declares no such slot sends no model, as before. A slot of another name is named as the model, `model: "@planner"` (agent 0.3.5+), and a catalogue model named by the host still comes first. The agent reads the slot's current model from `client.models.slots()` for its context window, output limit, thinking levels and whether it sees pictures. In the chat's settings the slot is the "Default" entry, named by the model it runs on; a model the user picks there is sent by name and wins.
 
 ## Writing your own
 
@@ -144,7 +144,7 @@ interface ModelProvider {
   complete?(params: ChatCompletionParams, init?: { signal?: AbortSignal }): Promise<ChatCompletion>;
   /** The model catalogue. Without it: 128k window, 8k replies, no model list in the settings. */
   models?(opts?: { capability?: string }): Promise<ModelInfo[]>;
-  /** The app's model slots and the model each runs on now, for an agent whose model is "@<slot>". */
+  /** The app's model slots and the model each runs on now: an agent with no model named runs on the one called "assistant", and one whose model is "@<slot>" on that slot. */
   slots?(): Promise<Array<{ name: string; model?: string }>>;
   /** A file from your storage, for `files:<path>` skill sources; answer null when `etag` still matches. */
   readFile?(path: string, opts?: { etag?: string }): Promise<{ bytes: Uint8Array; etag?: string } | null>;

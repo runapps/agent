@@ -5,7 +5,7 @@
 // files, skills, tools) comes in through the options.
 
 import type { ChatCompletion, ChatCompletionParams, ChatMessage, ChatToolCall, ContentPart, Usage, Unsubscribe } from "./llm.js";
-import { catalogueEntry, ContextOverflowError, errorStatus, isContextOverflow, isSlot, modelAccepts, overflowLimit, ProviderError, slotsOf, toProvider, type OverflowCause, type InputKind, type ModelInfo, type ModelProvider, type RunAppsClientLike } from "./provider.js";
+import { catalogueEntry, DEFAULT_SLOT, ContextOverflowError, errorStatus, isContextOverflow, isSlot, modelAccepts, overflowLimit, ProviderError, slotsOf, toProvider, type OverflowCause, type InputKind, type ModelInfo, type ModelProvider, type RunAppsClientLike } from "./provider.js";
 import { planCut, resolveSettings, serializeConversation, shouldCompact, splitForSummary, summaryMessage, summaryOf, summarizationMessages, type CompactionChoice, type CompactionSettings, type CutPlan } from "./compaction.js";
 import { collectCompletion } from "./completion.js";
 import { buildSystemPrompt, estimateTokens, fitBudget, STATE_MARK } from "./context.js";
@@ -354,6 +354,25 @@ export class Agent {
     this.catalogue = null;
   }
 
+  private slotDefault: Promise<string | undefined> | null = null;
+  /**
+   * The model a request names: the host's (or the user's), else the app's
+   * "assistant" model slot when the app declares one — the platform then
+   * picks the model for this place of this app — else none: the provider's
+   * default.
+   */
+  private async wireModel(): Promise<string | undefined> {
+    if (this.opts.model) return this.opts.model;
+    const provider = this.provider;
+    if (!provider.slots) return undefined;
+    // Asked once; a failed answer is not kept, so the next request asks again.
+    this.slotDefault ??= provider.slots().then(
+      (slots) => ((slots ?? []).some((s) => s.name === DEFAULT_SLOT) ? `@${DEFAULT_SLOT}` : undefined),
+      () => { this.slotDefault = null; queueMicrotask(() => { this.catalogue = null; }); return undefined; },
+    );
+    return this.slotDefault;
+  }
+
   /** The settings a user may change mid-conversation. */
   get settings(): { model?: string; maxTurns: number; maxTokens: number | "auto"; permissions: "ask" | "auto" | "custom"; reasoningEffort?: string; compaction: CompactionChoice } {
     const p = this.opts.permissions ?? "ask";
@@ -695,7 +714,7 @@ export class Agent {
         const tools = await this.activeTools();
         const params: ChatCompletionParams = {
           ...(this.opts.extra ?? {}),
-          model: this.opts.model ?? "",
+          model: (await this.wireModel()) ?? "",
           messages: [{ role: "system", content: system }, ...this.toWireHistory(await this.mediaSupport(), Math.floor(window * 0.6), fixed)],
           max_tokens: maxTokens,
         };
@@ -1045,7 +1064,7 @@ export class Agent {
     const room = Math.max(6000, (limits.input - maxTokens - 1500) * 3);
     let previous = plan.previousSummary;
     for (const piece of splitForSummary(serializeConversation(plan.toSummarize), room)) {
-      const params: ChatCompletionParams = { model: this.opts.model ?? "", messages: summarizationMessages(piece, previous, plan.focus), max_tokens: maxTokens };
+      const params: ChatCompletionParams = { model: (await this.wireModel()) ?? "", messages: summarizationMessages(piece, previous, plan.focus), max_tokens: maxTokens };
       if (!params.model) delete (params as Partial<ChatCompletionParams>).model;
       const tag = { runId: runId ?? "", turn: this.turnNow, purpose: "compaction" as const };
       this.emit("request", { ...tag, params });
@@ -1443,7 +1462,8 @@ export class Agent {
           if (!this.provider.models) return undefined;
           const models = await this.provider.models();
           // A slot ("@assistant") is the platform's choice: its limits are those of the model it runs on now.
-          return catalogueEntry(models, isSlot(this.opts.model) ? await slotsOf(this.provider) : [], this.opts.model);
+          const model = await this.wireModel();
+          return catalogueEntry(models, isSlot(model) ? await slotsOf(this.provider) : [], model);
         } catch {
           // Offline for a moment: nothing known now, ask the catalogue again next time.
           queueMicrotask(() => { this.catalogue = null; });
