@@ -11,8 +11,8 @@
 // In your own project import from "@runappsai/agent" and "@runappsai/agent/node".
 
 import { resolve } from "node:path";
-import { createAgent, openAIProvider, openWorkspace } from "../dist/index.js";
-import { lineReader, nodeFS, nodeStore, terminalUI } from "../dist/node.js";
+import { createAgent, openAIProvider, openWorkspace } from "@runappsai/agent";
+import { lineReader, nodeFS, nodeStore, terminalUI } from "@runappsai/agent/node";
 
 const args = process.argv.slice(2);
 const arg = (name) => { const i = args.indexOf(`--${name}`); return i < 0 ? undefined : args[i + 1] && !args[i + 1].startsWith("--") ? args[i + 1] : ""; };

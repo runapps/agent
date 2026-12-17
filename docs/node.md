@@ -1,5 +1,7 @@
 # Node and the command line
 
+> This is the last npm release, 0.3.6, which is no longer updated: `npm i @runappsai/agent@0.3.6`. Web pages load the current one with a script tag; see the [README](../README.md#install).
+
 The core (`@runappsai/agent`) runs in Node as it is. What a browser gives it for free — IndexedDB to keep things, dialogs to ask the user — `@runappsai/agent/node` provides for Node 18+:
 
 | | |
@@ -46,6 +48,7 @@ console.log(`\n${result.reason} · ${agent.usage.calls} calls`);
 `examples/cli.mjs` is a complete terminal chat built this way: a prompt loop, streaming thinking and text, tool lines, `/new`, `/sessions`, `/resume <id>`, `/compact`, `--resume` to continue the last conversation in a folder, and Ctrl+C to stop the running task.
 
 ```sh
+npm i @runappsai/agent@0.3.6
 OPENAI_BASE_URL=https://api.deepseek.com/v1 OPENAI_API_KEY=sk-… node examples/cli.mjs --dir ./my-project
 ```
 

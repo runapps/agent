@@ -1,12 +1,11 @@
 # @runappsai/agent
 
-An agent harness: the model ↔ tool loop, a file workspace with skills, saved sessions, context compaction, a JavaScript sandbox — and, separately, a complete chat UI for web pages and helpers for command-line tools. It works with any OpenAI-compatible model API ([RunApps](https://www.runapps.ai), OpenAI, DeepSeek, OpenRouter, your own proxy) and has no runtime dependencies.
+An agent harness: the model ↔ tool loop, a file workspace with skills, saved sessions, context compaction, a JavaScript sandbox — and a complete chat UI for web pages. It works with any OpenAI-compatible model API ([RunApps](https://www.runapps.ai), OpenAI, DeepSeek, OpenRouter, your own proxy) and has no runtime dependencies.
 
 | Import | What | Runs in |
 |---|---|---|
-| `@runappsai/agent` | The core: `createAgent`, `openWorkspace`, providers, tools, skills | Browsers, Node, Deno, workers |
+| `@runappsai/agent` | The core: `createAgent`, `openWorkspace`, providers, tools, skills | Browsers, workers |
 | `@runappsai/agent/ui` | The chat UI: `renderChat`, dropdowns, themes | Browsers |
-| `@runappsai/agent/node` | A folder as the workspace, storage on disk, terminal dialogs | Node 18+ |
 
 Modelled on [pi](https://pi.dev) (MIT): the compaction prompts, edit matching, template arguments and skills wording come from it.
 
@@ -14,23 +13,28 @@ Modelled on [pi](https://pi.dev) (MIT): the compaction prompts, edit matching, t
 
 ## Install
 
-```sh
-npm i @runappsai/agent
-```
-
-```js
-import { createAgent, openWorkspace, defineTool, openAIProvider } from "@runappsai/agent";
-import { renderChat } from "@runappsai/agent/ui";                 // web pages
-import { nodeFS, nodeStore, terminalUI } from "@runappsai/agent/node";   // Node
-```
-
-Or in a page, with no build step — the core and the UI in one script, on `window.RunAppsAgent`:
+Load it with a script tag in the page's `<head>`, after the RunApps SDK if the page uses that, and before your own scripts. The core and the UI are then on `window.RunAppsAgent`:
 
 ```html
 <script src="https://www.runapps.ai/sdk/agent-latest.js"></script>
 ```
 
-(`dist/agent-core.umd.js`, also `@runappsai/agent/browser/core`, is the core alone.)
+That is the only way to run it: every app uses the newest release, and a fix reaches yours without a rebuild. An app uploaded to RunApps with its own copy, or with a fixed version, is refused.
+
+**With TypeScript, or a bundler,** install the types from this repository and import as usual. The package holds the types and the names, no code: what you import is the script tag's `RunAppsAgent`.
+
+```sh
+npm i -D github:runapps/agent          # and github:runapps/sdk-js for the RunApps client
+```
+
+```js
+import { createAgent, openWorkspace, defineTool, openAIProvider } from "@runappsai/agent";
+import { renderChat } from "@runappsai/agent/ui";
+```
+
+Run the same command again for the newest types. No access to GitHub? `npm i -D https://www.runapps.ai/sdk/agent-types-0.3.6.tgz` is the same package. `/// <reference types="@runappsai/agent/global" />` types the global for pages that import nothing.
+
+The package on npm is no longer updated. Its last release, 0.3.6, is the one to use for a [command-line agent in Node](docs/node.md).
 
 ## Quick start: a chat in five minutes
 
@@ -39,8 +43,6 @@ Or in a page, with no build step — the core and the UI in one script, on `wind
 
 <script src="https://www.runapps.ai/sdk/agent-latest.js"></script>
 <script type="module">
-  // With npm: import { openWorkspace, openAIProvider, defineTool } from "@runappsai/agent";
-  //           import { renderChat } from "@runappsai/agent/ui";
   const { renderChat, openWorkspace, openAIProvider, defineTool } = RunAppsAgent;
 
   // 1. Where the model calls go. Keep API keys on your server: point at your own proxy.
@@ -83,32 +85,12 @@ With [RunApps](https://www.runapps.ai) instead, users sign in and pay for their 
 </script>
 ```
 
-## Quick start: a command-line agent
-
-```js
-import { createAgent, openAIProvider, openWorkspace } from "@runappsai/agent";
-import { nodeFS, nodeStore, terminalUI } from "@runappsai/agent/node";
-
-const provider = openAIProvider({ baseURL: process.env.OPENAI_BASE_URL, apiKey: process.env.OPENAI_API_KEY, models: "fetch" });
-const workspace = await openWorkspace(provider, {
-  id: "my-project",
-  dir: nodeFS(process.cwd()),      // the agent works in this folder
-  store: nodeStore(),              // sessions and skills in ~/.runapps-agent
-});
-const agent = createAgent(provider, { workspace, ui: terminalUI() });   // confirmations as y/N in the terminal
-
-agent.on("text_delta", (e) => process.stdout.write(e.delta));
-await agent.prompt(process.argv.slice(2).join(" "));
-```
-
-`examples/cli.mjs` is a complete terminal chat: streaming, tool calls, confirmations, sessions you can resume, Ctrl+C to stop. See [Node and the command line](docs/node.md).
-
 ## Quick start: an agent without any UI
 
 ```js
 import { createAgent, defineTool, openAIProvider } from "@runappsai/agent";
 
-const provider = openAIProvider({ baseURL: "https://api.deepseek.com/v1", apiKey: process.env.DEEPSEEK_KEY });
+const provider = openAIProvider({ baseURL: "/api/llm" });   // your own proxy, which holds the key
 
 const addTodo = defineTool({
   name: "add_todo",
@@ -130,7 +112,7 @@ const agent = createAgent(provider, {
   askUser: false,        // no questions back to a user
 });
 
-agent.on("text_delta", (e) => process.stdout.write(e.delta));
+agent.on("text_delta", (e) => { output.textContent += e.delta; });
 const result = await agent.prompt("Add 'ship v2' for next Friday");
 console.log(result.reason, result.usage);
 ```
@@ -145,18 +127,10 @@ console.log(result.reason, result.usage);
 | [Workspace and files](docs/workspace.md) | The virtual directory, mounting your app's data, a real folder, memory and project notes, prompt templates, PDFs, change events |
 | [Skills](docs/skills.md) | Skill folders and zips, the app's skills, lazy skills, the user's skills, writing descriptions |
 | [Chat UI](docs/chat-ui.md) | `renderChat` options and handle, what the UI does, commands, scheduled tasks, one-conversation mode, theming, dropdowns, debug |
-| [Node and the command line](docs/node.md) | A folder as the workspace, storage on disk, terminal dialogs, PDFs, the CLI example |
+| [Node and the command line](docs/node.md) | The last npm release: a folder as the workspace, storage on disk, terminal dialogs, PDFs |
 | [API reference](docs/reference.md) | Every export in one place |
 
-`examples/chat/index.html` is a complete page using everything (serve the package root and open `/examples/chat/index.html`); `examples/cli.mjs` is the terminal version.
-
-## Development
-
-```sh
-npm install
-npm run build     # dist/*.js (ESM), dist/{index,ui,node}.cjs, dist/agent.umd.js + agent-core.umd.js (browser)
-npm test          # node:test on the built output, model calls mocked
-```
+`examples/chat/index.html` is a complete page using everything (serve the repository's root and open `/examples/chat/index.html`).
 
 ## License
 

@@ -6,8 +6,7 @@ Three entry points:
 |---|---|
 | `@runappsai/agent` | The core — everything below except the last two sections. No DOM: browsers, Node, Deno, workers. |
 | `@runappsai/agent/ui` | The chat UI and browser helpers ([Chat UI](#chat-ui--guide) below). |
-| `@runappsai/agent/node` | Node helpers ([Node](#node--guide) below). |
-| `@runappsai/agent/browser` | `agent.umd.js`: the core and the UI as one script, on `window.RunAppsAgent` (`/browser/core`: the core alone). |
+| `@runappsai/agent/node` | Node helpers, only in the last npm release, 0.3.6 ([Node](#node--guide) below). |
 
 ## Providers — [guide](providers.md)
 
@@ -137,7 +136,7 @@ From `@runappsai/agent/ui`.
 
 ## Node — [guide](node.md)
 
-From `@runappsai/agent/node` (Node 18+).
+From `@runappsai/agent/node` (Node 18+), in the last npm release, 0.3.6.
 
 | Export | |
 |---|---|
