@@ -1,21 +1,5 @@
-import { n as ChatAgent, A as AgentUI, $ as RunResult, h as AgentOptions, M as ModelProvider, R as RunAppsClientLike, W as Workspace, a1 as ScheduleLimits, a3 as ScheduleStore, g as AgentFS } from './schedule-B6kuTWpc.js';
-export { z as FormField, B as FormValues } from './schedule-B6kuTWpc.js';
-
-/**
- * A file dialog the chat uses instead of the browser's own chooser and
- * downloads: on RunApps, the platform's dialog (the user's files or this
- * device). Set by `renderChat({ fileDialog })`; otherwise the page's
- * `puter.ui.openFiles` / `saveFile` when the RunApps shim is loaded.
- */
-interface FileDialog {
-    /** Files to open; [] when cancelled. */
-    openFiles(opts: {
-        accept?: string;
-        multiple?: boolean;
-    }): Promise<File[]>;
-    /** Save a file (the dialog may download it); resolves null when cancelled. */
-    saveFile(blob: Blob, name: string): Promise<unknown>;
-}
+import { n as ChatAgent, A as AgentUI, $ as RunResult, h as AgentOptions, M as ModelProvider, R as RunAppsClientLike, W as Workspace, aX as FileDialog, a1 as ScheduleLimits, a3 as ScheduleStore, g as AgentFS } from './schedule-DCbRMNY2.js';
+export { z as FormField, B as FormValues } from './schedule-DCbRMNY2.js';
 
 interface SelectOption {
     value: string;
@@ -165,11 +149,9 @@ interface ChatOptions extends Omit<AgentOptions, "workspace"> {
     /**
      * The dialog for picking files (attach, upload, skill zips) and saving
      * them (downloads from the Files panel, the transcript). Default: the
-     * RunApps platform's dialog when the page has it (`puter.ui.openFiles` /
-     * `saveFile`, from the shim), which offers the user's files and this
-     * device; else the browser's own chooser and downloads. An app that
-     * loads the shim on first use passes its own; `false` keeps the
-     * browser's.
+     * provider's — on RunApps the platform's file window, with the user's
+     * drive and this device —, else the browser's own chooser and downloads,
+     * which `false` keeps.
      */
     fileDialog?: FileDialog | false;
     /** Where attached files are saved in the directory (default `/uploads`). */
@@ -505,4 +487,4 @@ declare function directoryFS(handle: FileSystemDirectoryHandle, opts?: {
     readonly?: boolean;
 }): AgentFS;
 
-export { CHAT_COLOR_TOKENS, CHAT_PALETTES, CHAT_SHARED_TOKENS, ChatAgent, type ChatColorToken, type ChatHandle, type ChatOptions, type ChatPalette, type ChatToken, type ChatVars, type ComposerAction, type FileDialog, type SelectBox, type SelectOption as SelectBoxOption, type SettingsField, type SettingsTab, type VListOptions, type VRow, VirtualList, directoryFS, enhanceSelect, escapeHTML, renderChat, renderInline, renderMarkdown, selectBox };
+export { CHAT_COLOR_TOKENS, CHAT_PALETTES, CHAT_SHARED_TOKENS, ChatAgent, type ChatColorToken, type ChatHandle, type ChatOptions, type ChatPalette, type ChatToken, type ChatVars, type ComposerAction, FileDialog, type SelectBox, type SelectOption as SelectBoxOption, type SettingsField, type SettingsTab, type VListOptions, type VRow, VirtualList, directoryFS, enhanceSelect, escapeHTML, renderChat, renderInline, renderMarkdown, selectBox };

@@ -32,7 +32,7 @@ import { createAgent, openWorkspace, defineTool, openAIProvider } from "@runapps
 import { renderChat } from "@runappsai/agent/ui";
 ```
 
-Run the same command again for the newest types. No access to GitHub? `npm i -D https://www.runapps.ai/sdk/agent-types-0.3.6.tgz` is the same package. `/// <reference types="@runappsai/agent/global" />` types the global for pages that import nothing.
+Run the same command again for the newest types. No access to GitHub? `npm i -D https://www.runapps.ai/sdk/agent-types-0.3.7.tgz` is the same package. `/// <reference types="@runappsai/agent/global" />` types the global for pages that import nothing.
 
 The package on npm is no longer updated. Its last release, 0.3.6, is the one to use for a [command-line agent in Node](docs/node.md).
 

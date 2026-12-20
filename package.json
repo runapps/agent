@@ -1,6 +1,6 @@
 {
   "name": "@runappsai/agent",
-  "version": "0.3.6",
+  "version": "0.3.7",
   "description": "Types for the RunApps agent harness. The code itself is loaded by the page: https://www.runapps.ai/sdk/agent-latest.js",
   "license": "MIT",
   "author": "RunApps",

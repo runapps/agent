@@ -218,6 +218,22 @@ interface ModelProvider {
      * them (`client.tools`); another provider leaves this out.
      */
     platformTools?: PlatformTools;
+    /**
+     * The platform's own file window, which the chat opens and saves files
+     * with (RunApps: the user's drive or this device). Without it, the
+     * browser's chooser and downloads.
+     */
+    fileDialog?: FileDialog;
+}
+/** A file window the chat uses instead of the browser's own chooser and downloads. */
+interface FileDialog {
+    /** Files to open; [] when cancelled. */
+    openFiles(opts: {
+        accept?: string;
+        multiple?: boolean;
+    }): Promise<File[]>;
+    /** Save a file (the dialog may download it); resolves null when cancelled. */
+    saveFile(blob: Blob, name: string): Promise<unknown>;
 }
 /** A platform's own tools: the list (with JSON Schema and price) and one call. */
 interface PlatformTools {
@@ -296,6 +312,18 @@ interface RunAppsClientLike {
     };
     /** SDK 0.19+: the platform's tools (`webTools`). */
     tools?: PlatformTools;
+    /** SDK 0.39+: the platform's file window. */
+    drive?: {
+        open(o: {
+            accept?: string;
+            multiple?: boolean;
+        }): Promise<Array<{
+            file(): Promise<File>;
+        }>>;
+        saveAs(body: Blob, o: {
+            name: string;
+        }): Promise<unknown>;
+    };
     projectName?: string;
 }
 /** The RunApps SDK client as a provider: the gateway's models and catalogue, the user's RunApps storage for `files:` skills. */
@@ -1890,4 +1918,4 @@ declare class Scheduler {
     private fire;
 }
 
-export { type RunResult as $, type AgentUI as A, type FormValues as B, type ContentPart as C, DEFAULT_COMPACTION as D, type InputKind as E, type FileRecord as F, type ModelInfo as G, type ModelPrice as H, type Inflate as I, type JSONSchema as J, type ModelSlotInfo as K, type LazySkill as L, type ModelProvider as M, type OverflowCause as N, type OpenAIProviderOptions as O, type PlatformTools as P, type Permissions as Q, type RunAppsClientLike as R, type Skill as S, type Tool as T, type Usage as U, type PromptContent as V, Workspace as W, ProviderError as X, type RunEnd as Y, type ZipEntry as Z, type RunEndReason as _, type ToolDefinition as a, type Schedule as a0, type ScheduleLimits as a1, type ScheduleRunStatus as a2, type ScheduleStore as a3, type ScheduledTask as a4, Scheduler as a5, type SchedulerOptions as a6, type SelectOption as a7, type SessionData as a8, type SessionStore as a9, localSchedules as aA, makeTask as aB, memoryFS as aC, memorySchedules as aD, modelAccepts as aE, nextRun as aF, normalizeForFuzzyMatch as aG, normalizePath as aH, openAIProvider as aI, parseCron as aJ, parseLocalTime as aK, planCut as aL, readZipEntry as aM, runappsProvider as aN, scheduleTools as aO, serializeConversation as aP, slotsOf as aQ, splitForSummary as aR, sseData as aS, summaryMessage as aT, summaryOf as aU, titleOf as aV, toProvider as aW, type SessionSummary as aa, type SkillSource as ab, type TextEdit as ac, type ToolCallHookEvent as ad, type ToolConfirm as ae, type ToolContext as af, type ToolDisplay as ag, type ToolStatus as ah, UNTITLED as ai, type WorkspaceChange as aj, type WorkspaceRead as ak, type WorkspaceStore as al, type WorkspaceStoreFactory as am, applyEdits as an, buildZip as ao, catalogueEntry as ap, changeTask as aq, checkSchedule as ar, decodeText as as, defaultSlotOf as at, describeSchedule as au, formatLocalTime as av, guessType as aw, isContextOverflow as ax, isSlot as ay, listZip as az, type ToolResultValue as b, type ChatMessage as c, type ChatToolCall as d, type ChatCompletionParams as e, type ChatCompletionChunk as f, type AgentFS as g, type AgentOptions as h, Agent as i, type WorkspaceOptions as j, type AgentEventMap as k, type AgentEventName as l, type AgentUsage as m, type ChatAgent as n, type ChatCompletion as o, type ChatTool as p, type CompactionChoice as q, type CompactionSettings as r, type ContextOverflow as s, ContextOverflowError as t, type CutPlan as u, DEFAULT_SKILLS_DIR as v, DEFAULT_SLOT as w, DEFAULT_USER_SKILLS_DIR as x, type FileStat as y, type FormField as z };
+export { type RunResult as $, type AgentUI as A, type FormValues as B, type ContentPart as C, DEFAULT_COMPACTION as D, type InputKind as E, type FileRecord as F, type ModelInfo as G, type ModelPrice as H, type Inflate as I, type JSONSchema as J, type ModelSlotInfo as K, type LazySkill as L, type ModelProvider as M, type OverflowCause as N, type OpenAIProviderOptions as O, type PlatformTools as P, type Permissions as Q, type RunAppsClientLike as R, type Skill as S, type Tool as T, type Usage as U, type PromptContent as V, Workspace as W, ProviderError as X, type RunEnd as Y, type ZipEntry as Z, type RunEndReason as _, type ToolDefinition as a, type Schedule as a0, type ScheduleLimits as a1, type ScheduleRunStatus as a2, type ScheduleStore as a3, type ScheduledTask as a4, Scheduler as a5, type SchedulerOptions as a6, type SelectOption as a7, type SessionData as a8, type SessionStore as a9, localSchedules as aA, makeTask as aB, memoryFS as aC, memorySchedules as aD, modelAccepts as aE, nextRun as aF, normalizeForFuzzyMatch as aG, normalizePath as aH, openAIProvider as aI, parseCron as aJ, parseLocalTime as aK, planCut as aL, readZipEntry as aM, runappsProvider as aN, scheduleTools as aO, serializeConversation as aP, slotsOf as aQ, splitForSummary as aR, sseData as aS, summaryMessage as aT, summaryOf as aU, titleOf as aV, toProvider as aW, type FileDialog as aX, type SessionSummary as aa, type SkillSource as ab, type TextEdit as ac, type ToolCallHookEvent as ad, type ToolConfirm as ae, type ToolContext as af, type ToolDisplay as ag, type ToolStatus as ah, UNTITLED as ai, type WorkspaceChange as aj, type WorkspaceRead as ak, type WorkspaceStore as al, type WorkspaceStoreFactory as am, applyEdits as an, buildZip as ao, catalogueEntry as ap, changeTask as aq, checkSchedule as ar, decodeText as as, defaultSlotOf as at, describeSchedule as au, formatLocalTime as av, guessType as aw, isContextOverflow as ax, isSlot as ay, listZip as az, type ToolResultValue as b, type ChatMessage as c, type ChatToolCall as d, type ChatCompletionParams as e, type ChatCompletionChunk as f, type AgentFS as g, type AgentOptions as h, Agent as i, type WorkspaceOptions as j, type AgentEventMap as k, type AgentEventName as l, type AgentUsage as m, type ChatAgent as n, type ChatCompletion as o, type ChatTool as p, type CompactionChoice as q, type CompactionSettings as r, type ContextOverflow as s, ContextOverflowError as t, type CutPlan as u, DEFAULT_SKILLS_DIR as v, DEFAULT_SLOT as w, DEFAULT_USER_SKILLS_DIR as x, type FileStat as y, type FormField as z };
